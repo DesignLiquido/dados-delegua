@@ -1,0 +1,8 @@
+// Pacote `dados`: análise de dados, inspirada na biblioteca Pandas do Python, escrito em Delégua.
+//
+// Ponto de entrada do pacote (veja pacoteca.jsonc). Uso:
+//
+//     importar tudo como dados de "dados"
+//
+// A interface segue a do pacote npm @designliquido/delegua-dados, usado pelo delegua-node,
+// para que o mesmo programa funcione em todas as realizações.

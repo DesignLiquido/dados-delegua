@@ -1,0 +1,14 @@
+{
+  // Nome usado na declaração 'importar': importar tudo como dados de "dados"
+  "nome": "dados",
+  "descricao": "Análise de dados, inspirada na biblioteca Pandas do Python, escrito em Delégua.",
+  "versao": "0.1.0",
+
+  // Pacote puramente em Delégua: o mesmo código serve a todas as realizações.
+  "realizacoes": ["node", "llvm"],
+  "pontoDeEntrada": "fontes/dados.delegua",
+
+  "dependencias": {},
+
+  "simbolos": []
+}
