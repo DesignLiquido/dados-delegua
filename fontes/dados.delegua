@@ -1,8 +1,2195 @@
-// Pacote `dados`: análise de dados, inspirada na biblioteca Pandas do Python, escrito em Delégua.
+// Pacote `dados`: análise de dados (séries, tabelas e séries temporais), escrito em Delégua.
 //
 // Ponto de entrada do pacote (veja pacoteca.jsonc). Uso:
 //
 //     importar tudo como dados de "dados"
 //
-// A interface segue a do pacote npm @designliquido/delegua-dados, usado pelo delegua-node,
-// para que o mesmo programa funcione em todas as realizações.
+//     var tabela = dados.RecorteDados({ "nome": ["Ana", "Beto"], "idade": [30, 25] })
+//     escreva(tabela.forma)                                   // [2, 2]
+//     escreva(tabela.selecionarColuna("idade").paraVetor())   // [30, 25]
+//
+// A interface segue a do pacote npm @designliquido/delegua-dados (inspirado no Pandas):
+// classes Indice, Serie, RecorteDados, IndiceTemporal e Reamostrador; funções lerCSV,
+// escreverCSV, criarIntervaloDatas, compreenderData, formatarData, diferencaDias,
+// diferencaHoras e reamostrar. As propriedades calculadas do TypeScript (como `tamanho`,
+// `forma` e `nomeColunas`) são campos, atualizados pelos métodos.
+//
+// Datas são objetos da classe Data (milissegundos desde 1970-01-01 UTC), com campos (ano,
+// mes, dia, hora...) e os métodos do Date do JavaScript (getTime, toISOString,
+// getFullYear...). Tudo é calculado em UTC.
+importar tudo como csv de "csv"
+importar tudo como arquivos de "arquivos"
+
+var MILISSEGUNDOS_POR_DIA = 86400000
+var MILISSEGUNDOS_POR_HORA = 3600000
+
+// ── Utilitários ──
+
+funcao ehNumero(valor) {
+    se valor == nulo {
+        retorna falso
+    }
+    var tipoValor = tipo de valor
+    retorna tipoValor == "número" ou tipoValor == "numero" ou tipoValor == "inteiro" ou tipoValor == "real"
+}
+
+funcao ehTexto(valor) {
+    se valor == nulo {
+        retorna falso
+    }
+    var tipoValor = tipo de valor
+    retorna tipoValor == "texto"
+}
+
+funcao ehLogico(valor) {
+    se valor == nulo {
+        retorna falso
+    }
+    var tipoValor = tipo de valor
+    retorna tipoValor == "lógico" ou tipoValor == "logico"
+}
+
+funcao ehVetor(valor) {
+    se valor == nulo {
+        retorna falso
+    }
+    var tipoValor = tipo de valor
+    retorna tipoValor == "vetor" ou tipoValor == "tupla" ou texto(tipoValor).terminaCom("[]")
+}
+
+funcao ehDicionario(valor) {
+    se valor == nulo {
+        retorna falso
+    }
+    var tipoValor = tipo de valor
+    retorna tipoValor == "dicionário" ou tipoValor == "dicionario"
+}
+
+// Instância de uma classe deste pacote (todas têm o campo `tipoEstrutura`).
+funcao ehInstancia(valor, nomeClasse) {
+    se valor == nulo {
+        retorna falso
+    }
+    var tipoValor = tipo de valor
+    se tipoValor != nomeClasse e tipoValor != "objeto" {
+        retorna falso
+    }
+    retorna valor.tipoEstrutura == nomeClasse
+}
+
+funcao ehNuloOuIndefinido(valor) {
+    retorna valor == nulo
+}
+
+funcao piso(numeroReal) {
+    var truncado = inteiro(numeroReal)
+    se truncado > numeroReal {
+        retorna truncado - 1
+    }
+    retorna truncado
+}
+
+funcao teto(numeroReal) {
+    var truncado = inteiro(numeroReal)
+    se truncado < numeroReal {
+        retorna truncado + 1
+    }
+    retorna truncado
+}
+
+funcao copiarVetor(vetor) {
+    var copia = []
+    var i = 0
+    enquanto i < vetor.tamanho() {
+        copia.adicionar(vetor[i])
+        i = i + 1
+    }
+    retorna copia
+}
+
+funcao fatiarVetor(vetor, inicio, fim) {
+    var resultado = []
+    var i = inicio
+    enquanto i < fim e i < vetor.tamanho() {
+        resultado.adicionar(vetor[i])
+        i = i + 1
+    }
+    retorna resultado
+}
+
+funcao vetorDeIndices(quantidade) {
+    var resultado = []
+    var i = 0
+    enquanto i < quantidade {
+        resultado.adicionar(i)
+        i = i + 1
+    }
+    retorna resultado
+}
+
+// `valor`, ou `alternativa` se for nulo. (No delegua-node, uma variável iniciada com nulo
+// perde um vetor atribuído depois; por isso a escolha é feita aqui.)
+funcao valorOu(valor, alternativa) {
+    se valor == nulo {
+        retorna alternativa
+    }
+    retorna valor
+}
+
+funcao posicaoNoVetor(vetor, procurado) {
+    var i = 0
+    enquanto i < vetor.tamanho() {
+        se vetor[i] == procurado {
+            retorna i
+        }
+        i = i + 1
+    }
+    retorna -1
+}
+
+funcao valoresUnicos(vetor) {
+    var resultado = []
+    var i = 0
+    enquanto i < vetor.tamanho() {
+        se posicaoNoVetor(resultado, vetor[i]) < 0 {
+            resultado.adicionar(vetor[i])
+        }
+        i = i + 1
+    }
+    retorna resultado
+}
+
+funcao preencherAEsquerda(trecho, tamanho, caractere) {
+    var resultado = trecho
+    enquanto resultado.tamanho() < tamanho {
+        resultado = caractere + resultado
+    }
+    retorna resultado
+}
+
+// Substitui só a primeira ocorrência, como String.replace do JavaScript.
+funcao substituirPrimeira(trecho, procurado, substituto) {
+    var posicao = trecho.encontrar(procurado)
+    se posicao < 0 {
+        retorna trecho
+    }
+    retorna trecho.subtexto(0, posicao) + substituto + trecho.subtexto(posicao + procurado.tamanho(), trecho.tamanho())
+}
+
+// Texto de um valor como String() do JavaScript (null, true/false, vetores com vírgulas).
+funcao textoJs(valor) {
+    se valor == nulo {
+        retorna "null"
+    }
+    se ehLogico(valor) {
+        se valor {
+            retorna "true"
+        }
+        retorna "false"
+    }
+    se ehVetor(valor) {
+        var partes = []
+        var i = 0
+        enquanto i < valor.tamanho() {
+            se valor[i] == nulo {
+                partes.adicionar("")
+            } senao {
+                partes.adicionar(textoJs(valor[i]))
+            }
+            i = i + 1
+        }
+        retorna partes.juntar(",")
+    }
+    se ehInstancia(valor, "Data") {
+        retorna valor.toISOString()
+    }
+    se ehNumero(valor) {
+        se nao (valor == valor) {
+            retorna "NaN"
+        }
+        se valor == 1 / 0 {
+            retorna "Infinity"
+        }
+        se valor == -1 / 0 {
+            retorna "-Infinity"
+        }
+    }
+    retorna texto(valor)
+}
+
+// Comparação como `<` e `>` do JavaScript para os casos comuns: nulo vale 0 diante de
+// números e fica antes dos demais; datas comparam os milissegundos.
+funcao valorComparavel(valor) {
+    se ehInstancia(valor, "Data") {
+        retorna valor.milissegundos
+    }
+    retorna valor
+}
+
+// Vetor de lógicos de uma máscara (vetor ou Serie).
+funcao vetorDaMascara(mascara) {
+    se ehInstancia(mascara, "Serie") {
+        retorna mascara.dados
+    }
+    retorna mascara
+}
+
+funcao compararValores(a, b) {
+    var x = valorComparavel(a)
+    var y = valorComparavel(b)
+    se x == nulo e y == nulo {
+        retorna 0
+    }
+    se x == nulo {
+        se ehNumero(y) {
+            retorna compararValores(0, y)
+        }
+        retorna -1
+    }
+    se y == nulo {
+        se ehNumero(x) {
+            retorna compararValores(x, 0)
+        }
+        retorna 1
+    }
+    se ehTexto(x) != ehTexto(y) {
+        x = textoJs(x)
+        y = textoJs(y)
+    }
+    se x < y {
+        retorna -1
+    }
+    se x > y {
+        retorna 1
+    }
+    retorna 0
+}
+
+// Ordenação estável (por intercalação) das posições 0..n-1 segundo `comparar(a, b)`.
+funcao ordenarPosicoes(quantidade, comparar) {
+    var posicoes = vetorDeIndices(quantidade)
+    var largura = 1
+    enquanto largura < quantidade {
+        var intercalado = []
+        var inicio = 0
+        enquanto inicio < quantidade {
+            var meio = inicio + largura
+            se meio > quantidade {
+                meio = quantidade
+            }
+            var fim = inicio + 2 * largura
+            se fim > quantidade {
+                fim = quantidade
+            }
+            var i = inicio
+            var j = meio
+            enquanto i < meio ou j < fim {
+                se j >= fim ou (i < meio e comparar(posicoes[i], posicoes[j]) <= 0) {
+                    intercalado.adicionar(posicoes[i])
+                    i = i + 1
+                } senao {
+                    intercalado.adicionar(posicoes[j])
+                    j = j + 1
+                }
+            }
+            inicio = fim
+        }
+        posicoes = intercalado
+        largura = largura * 2
+    }
+    retorna posicoes
+}
+
+// Conversão de texto em número como Number() do JavaScript: { "ok": lógico, "numero": n }.
+funcao numeroJs(bruto) {
+    var falhou = { "ok": falso, "numero": 0 }
+    var corpo = texto(bruto).aparar()
+    se corpo == "" {
+        var zero = { "ok": verdadeiro, "numero": 0 }
+        retorna zero
+    }
+    se corpo == "Infinity" ou corpo == "+Infinity" {
+        var infinito = { "ok": verdadeiro, "numero": 1 / 0 }
+        retorna infinito
+    }
+    se corpo == "-Infinity" {
+        var menosInfinito = { "ok": verdadeiro, "numero": -1 / 0 }
+        retorna menosInfinito
+    }
+    se corpo.tamanho() > 2 e corpo[0] == "0" {
+        var prefixo = corpo[1].minusculo()
+        var base = 0
+        var digitosBase = ""
+        se prefixo == "x" {
+            base = 16
+            digitosBase = "0123456789abcdef"
+        } senao se prefixo == "o" {
+            base = 8
+            digitosBase = "01234567"
+        } senao se prefixo == "b" {
+            base = 2
+            digitosBase = "01"
+        }
+        se base > 0 {
+            var valorBase = 0
+            var k = 2
+            enquanto k < corpo.tamanho() {
+                var digitoBase = digitosBase.encontrar(corpo[k].minusculo())
+                se digitoBase < 0 {
+                    retorna falhou
+                }
+                valorBase = valorBase * base + digitoBase
+                k = k + 1
+            }
+            var convertidoBase = { "ok": verdadeiro, "numero": valorBase }
+            retorna convertidoBase
+        }
+    }
+    var sinal = 1
+    se corpo[0] == "-" ou corpo[0] == "+" {
+        se corpo[0] == "-" {
+            sinal = -1
+        }
+        corpo = corpo.subtexto(1, corpo.tamanho())
+    }
+    var digitos = "0123456789"
+    var i = 0
+    var parteInteira = ""
+    enquanto i < corpo.tamanho() e digitos.encontrar(corpo[i]) >= 0 {
+        parteInteira = parteInteira + corpo[i]
+        i = i + 1
+    }
+    var parteFracionaria = ""
+    se i < corpo.tamanho() e corpo[i] == "." {
+        i = i + 1
+        enquanto i < corpo.tamanho() e digitos.encontrar(corpo[i]) >= 0 {
+            parteFracionaria = parteFracionaria + corpo[i]
+            i = i + 1
+        }
+    }
+    se parteInteira == "" e parteFracionaria == "" {
+        retorna falhou
+    }
+    var expoente = 0
+    se i < corpo.tamanho() e (corpo[i] == "e" ou corpo[i] == "E") {
+        i = i + 1
+        var sinalExpoente = 1
+        se i < corpo.tamanho() e (corpo[i] == "-" ou corpo[i] == "+") {
+            se corpo[i] == "-" {
+                sinalExpoente = -1
+            }
+            i = i + 1
+        }
+        var textoExpoente = ""
+        enquanto i < corpo.tamanho() e digitos.encontrar(corpo[i]) >= 0 {
+            textoExpoente = textoExpoente + corpo[i]
+            i = i + 1
+        }
+        se textoExpoente == "" {
+            retorna falhou
+        }
+        expoente = sinalExpoente * numero(textoExpoente)
+    }
+    se i < corpo.tamanho() {
+        retorna falhou
+    }
+    se parteInteira == "" {
+        parteInteira = "0"
+    }
+    var mantissa = numero(parteInteira)
+    se parteFracionaria != "" {
+        mantissa = numero(parteInteira + "." + parteFracionaria)
+    }
+    se expoente > 0 {
+        mantissa = mantissa * (10 ** expoente)
+    } senao se expoente < 0 {
+        mantissa = mantissa / (10 ** (0 - expoente))
+    }
+    var convertido = { "ok": verdadeiro, "numero": sinal * mantissa }
+    retorna convertido
+}
+
+// ── Datas (calendário gregoriano proléptico, UTC) ──
+
+// Dias desde 1970-01-01 para ano, mês (1-12) e dia; dias além do fim do mês avançam.
+funcao diasDeCivil(ano, mes, dia) {
+    var y = ano
+    se mes <= 2 {
+        y = y - 1
+    }
+    var era = piso(y / 400)
+    var anoDaEra = y - era * 400
+    var mesDeslocado = (mes + 9) % 12
+    var diaDoAno = piso((153 * mesDeslocado + 2) / 5) + dia - 1
+    var diaDaEra = anoDaEra * 365 + piso(anoDaEra / 4) - piso(anoDaEra / 100) + diaDoAno
+    retorna era * 146097 + diaDaEra - 719468
+}
+
+// [ano, mês (1-12), dia] para dias desde 1970-01-01.
+funcao civilDeDias(dias) {
+    var z = dias + 719468
+    var era = piso(z / 146097)
+    var diaDaEra = z - era * 146097
+    var anoDaEra = piso((diaDaEra - piso(diaDaEra / 1460) + piso(diaDaEra / 36524) - piso(diaDaEra / 146096)) / 365)
+    var ano = anoDaEra + era * 400
+    var diaDoAno = diaDaEra - (365 * anoDaEra + piso(anoDaEra / 4) - piso(anoDaEra / 100))
+    var mesDeslocado = piso((5 * diaDoAno + 2) / 153)
+    var dia = diaDoAno - piso((153 * mesDeslocado + 2) / 5) + 1
+    var mes = mesDeslocado + 3
+    se mesDeslocado >= 10 {
+        mes = mesDeslocado - 9
+    }
+    se mes <= 2 {
+        ano = ano + 1
+    }
+    var resultado = [ano, mes, dia]
+    retorna resultado
+}
+
+// Milissegundos para ano, mês (1-12, pode passar de 12 ou ser menor que 1), dia (pode
+// passar do fim do mês) e milissegundos dentro do dia.
+funcao milissegundosDeCivil(ano, mes, dia, milissegundosDoDia) {
+    var mesesTotais = ano * 12 + (mes - 1)
+    var anoNormalizado = piso(mesesTotais / 12)
+    var mesNormalizado = mesesTotais - anoNormalizado * 12 + 1
+    retorna diasDeCivil(anoNormalizado, mesNormalizado, dia) * MILISSEGUNDOS_POR_DIA + milissegundosDoDia
+}
+
+// Data e hora (UTC), com os métodos do Date do JavaScript.
+classe Data {
+    tipoEstrutura: texto
+    milissegundos: número
+    ano: número
+    mes: número
+    dia: número
+    hora: número
+    minuto: número
+    segundo: número
+    milissegundo: número
+    diaSemana: número
+
+    construtor(milissegundos) {
+        isto.tipoEstrutura = "Data"
+        isto.milissegundos = milissegundos
+        var dias = piso(milissegundos / MILISSEGUNDOS_POR_DIA)
+        var resto = milissegundos - dias * MILISSEGUNDOS_POR_DIA
+        var civil = civilDeDias(dias)
+        isto.ano = civil[0]
+        isto.mes = civil[1]
+        isto.dia = civil[2]
+        isto.hora = inteiro(resto / MILISSEGUNDOS_POR_HORA)
+        isto.minuto = inteiro((resto % MILISSEGUNDOS_POR_HORA) / 60000)
+        isto.segundo = inteiro((resto % 60000) / 1000)
+        isto.milissegundo = resto % 1000
+        var diaSemana = (dias + 4) % 7
+        se diaSemana < 0 {
+            diaSemana = diaSemana + 7
+        }
+        isto.diaSemana = diaSemana
+    }
+
+    // Milissegundos dentro do dia.
+    milissegundosDoDia() {
+        retorna ((isto.hora * 60 + isto.minuto) * 60 + isto.segundo) * 1000 + isto.milissegundo
+    }
+
+    getTime() {
+        retorna isto.milissegundos
+    }
+
+    getFullYear() {
+        retorna isto.ano
+    }
+
+    // Mês de 0 a 11, como no JavaScript.
+    getMonth() {
+        retorna isto.mes - 1
+    }
+
+    getDate() {
+        retorna isto.dia
+    }
+
+    getDay() {
+        retorna isto.diaSemana
+    }
+
+    getHours() {
+        retorna isto.hora
+    }
+
+    getMinutes() {
+        retorna isto.minuto
+    }
+
+    getSeconds() {
+        retorna isto.segundo
+    }
+
+    getMilliseconds() {
+        retorna isto.milissegundo
+    }
+
+    // AAAA-MM-DDTHH:mm:ss.sssZ
+    toISOString() {
+        retorna preencherAEsquerda(texto(isto.ano), 4, "0") + "-" + preencherAEsquerda(texto(isto.mes), 2, "0") + "-" + preencherAEsquerda(texto(isto.dia), 2, "0") + "T" + preencherAEsquerda(texto(isto.hora), 2, "0") + ":" + preencherAEsquerda(texto(isto.minuto), 2, "0") + ":" + preencherAEsquerda(texto(isto.segundo), 2, "0") + "." + preencherAEsquerda(texto(isto.milissegundo), 3, "0") + "Z"
+    }
+
+    paraTexto() {
+        retorna isto.toISOString()
+    }
+}
+
+funcao lerDigitos(trecho, posicao, minimo, maximo) {
+    var digitos = "0123456789"
+    var i = posicao
+    enquanto i < trecho.tamanho() e i - posicao < maximo e digitos.encontrar(trecho[i]) >= 0 {
+        i = i + 1
+    }
+    se i - posicao < minimo {
+        retorna ""
+    }
+    retorna trecho.subtexto(posicao, i)
+}
+
+// Milissegundos de um texto de data no formato ISO 8601 (AAAA, AAAA-MM, AAAA-MM-DD, com
+// hora THH:mm, THH:mm:ss ou THH:mm:ss.sss e fuso Z ou ±HH:mm), também com "/" e com mês e
+// dia de um algarismo, como o Date do JavaScript. Sem fuso, a hora é UTC. Devolve
+// { "ok": lógico, "milissegundos": n }.
+funcao analisarTextoData(original) {
+    var falhou = { "ok": falso, "milissegundos": 0 }
+    var trecho = original.aparar()
+    var textoAno = lerDigitos(trecho, 0, 4, 4)
+    se textoAno == "" {
+        retorna falhou
+    }
+    var ano = numero(textoAno)
+    var mes = 1
+    var dia = 1
+    var posicao = 4
+    se posicao < trecho.tamanho() e (trecho[posicao] == "-" ou trecho[posicao] == "/") {
+        var separador = trecho[posicao]
+        var textoMes = lerDigitos(trecho, posicao + 1, 1, 2)
+        se textoMes == "" {
+            retorna falhou
+        }
+        mes = numero(textoMes)
+        posicao = posicao + 1 + textoMes.tamanho()
+        se posicao < trecho.tamanho() e trecho[posicao] == separador {
+            var textoDia = lerDigitos(trecho, posicao + 1, 1, 2)
+            se textoDia == "" {
+                retorna falhou
+            }
+            dia = numero(textoDia)
+            posicao = posicao + 1 + textoDia.tamanho()
+        }
+    }
+    se mes < 1 ou mes > 12 ou dia < 1 ou dia > 31 {
+        retorna falhou
+    }
+    var hora = 0
+    var minuto = 0
+    var segundo = 0
+    var milissegundo = 0
+    var deslocamentoMinutos = 0
+    se posicao < trecho.tamanho() e trecho[posicao] == "T" {
+        var textoHora = lerDigitos(trecho, posicao + 1, 2, 2)
+        se textoHora == "" ou posicao + 3 >= trecho.tamanho() ou trecho[posicao + 3] != ":" {
+            retorna falhou
+        }
+        var textoMinuto = lerDigitos(trecho, posicao + 4, 2, 2)
+        se textoMinuto == "" {
+            retorna falhou
+        }
+        hora = numero(textoHora)
+        minuto = numero(textoMinuto)
+        posicao = posicao + 6
+        se posicao < trecho.tamanho() e trecho[posicao] == ":" {
+            var textoSegundo = lerDigitos(trecho, posicao + 1, 2, 2)
+            se textoSegundo == "" {
+                retorna falhou
+            }
+            segundo = numero(textoSegundo)
+            posicao = posicao + 3
+            se posicao < trecho.tamanho() e trecho[posicao] == "." {
+                var textoFracao = lerDigitos(trecho, posicao + 1, 1, 9)
+                se textoFracao == "" {
+                    retorna falhou
+                }
+                posicao = posicao + 1 + textoFracao.tamanho()
+                milissegundo = numero(textoFracao.subtexto(0, 1)) * 100
+                se textoFracao.tamanho() > 1 {
+                    milissegundo = milissegundo + numero(textoFracao.subtexto(1, 2)) * 10
+                }
+                se textoFracao.tamanho() > 2 {
+                    milissegundo = milissegundo + numero(textoFracao.subtexto(2, 3))
+                }
+            }
+        }
+        se hora > 24 ou minuto > 59 ou segundo > 59 ou (hora == 24 e (minuto > 0 ou segundo > 0 ou milissegundo > 0)) {
+            retorna falhou
+        }
+        se posicao < trecho.tamanho() e trecho[posicao] == "Z" {
+            posicao = posicao + 1
+        } senao se posicao < trecho.tamanho() e (trecho[posicao] == "+" ou trecho[posicao] == "-") {
+            var sinal = 1
+            se trecho[posicao] == "-" {
+                sinal = -1
+            }
+            var textoHoraFuso = lerDigitos(trecho, posicao + 1, 2, 2)
+            se textoHoraFuso == "" {
+                retorna falhou
+            }
+            posicao = posicao + 3
+            se posicao < trecho.tamanho() e trecho[posicao] == ":" {
+                posicao = posicao + 1
+            }
+            var textoMinutoFuso = lerDigitos(trecho, posicao, 2, 2)
+            se textoMinutoFuso == "" {
+                retorna falhou
+            }
+            posicao = posicao + 2
+            deslocamentoMinutos = sinal * (numero(textoHoraFuso) * 60 + numero(textoMinutoFuso))
+        }
+    }
+    se posicao != trecho.tamanho() {
+        retorna falhou
+    }
+    var milissegundosDoDia = ((hora * 60 + minuto) * 60 + segundo) * 1000 + milissegundo - deslocamentoMinutos * 60000
+    var resultado = { "ok": verdadeiro, "milissegundos": milissegundosDeCivil(ano, mes, dia, milissegundosDoDia) }
+    retorna resultado
+}
+
+// Data de um texto ISO 8601 ("2024-01-15", "2024-01-15T10:30:00", "2024-01-15 10:30:00").
+// Lança erro se o formato for inválido.
+funcao compreenderData(textoData) {
+    var normalizado = substituirPrimeira(texto(textoData), " ", "T")
+    var analisado = analisarTextoData(normalizado)
+    se nao analisado["ok"] {
+        falhar "Formato de data inválido: " + texto(textoData)
+    }
+    retorna Data(analisado["milissegundos"])
+}
+
+// Data a partir de Data, texto ou milissegundos.
+funcao paraData(valor) {
+    se ehInstancia(valor, "Data") {
+        retorna valor
+    }
+    se ehTexto(valor) {
+        retorna compreenderData(valor)
+    }
+    se ehNumero(valor) {
+        retorna Data(valor)
+    }
+    falhar "Não é possível compreender: " + textoJs(valor)
+}
+
+// Formata uma data (Data ou texto) com YYYY, MM, DD, HH, mm e ss (primeira ocorrência de
+// cada um, como no delegua-dados).
+funcao formatarData(data, formato = "YYYY-MM-DD") {
+    var valorData = paraData(data)
+    var resultado = formato
+    resultado = substituirPrimeira(resultado, "YYYY", texto(valorData.ano))
+    resultado = substituirPrimeira(resultado, "MM", preencherAEsquerda(texto(valorData.mes), 2, "0"))
+    resultado = substituirPrimeira(resultado, "DD", preencherAEsquerda(texto(valorData.dia), 2, "0"))
+    resultado = substituirPrimeira(resultado, "HH", preencherAEsquerda(texto(valorData.hora), 2, "0"))
+    resultado = substituirPrimeira(resultado, "mm", preencherAEsquerda(texto(valorData.minuto), 2, "0"))
+    resultado = substituirPrimeira(resultado, "ss", preencherAEsquerda(texto(valorData.segundo), 2, "0"))
+    retorna resultado
+}
+
+// Diferença em dias (data2 - data1), com datas ou textos.
+funcao diferencaDias(data1, data2) {
+    retorna (paraData(data2).milissegundos - paraData(data1).milissegundos) / MILISSEGUNDOS_POR_DIA
+}
+
+// Diferença em horas (data2 - data1), com datas ou textos.
+funcao diferencaHoras(data1, data2) {
+    retorna (paraData(data2).milissegundos - paraData(data1).milissegundos) / MILISSEGUNDOS_POR_HORA
+}
+
+// Tipo de dado do primeiro valor: numero, texto, booleano, data, objeto ou desconhecido.
+funcao inferirTipoDado(valores, aceitarObjeto) {
+    se valores.tamanho() == 0 {
+        retorna "desconhecido"
+    }
+    var primeiro = valores[0]
+    se ehNumero(primeiro) {
+        retorna "numero"
+    }
+    se ehTexto(primeiro) {
+        retorna "texto"
+    }
+    se ehLogico(primeiro) {
+        retorna "booleano"
+    }
+    se ehInstancia(primeiro, "Data") {
+        retorna "data"
+    }
+    se aceitarObjeto {
+        // Como `typeof` do JavaScript: nulo, vetores, dicionários e objetos são "objeto".
+        retorna "objeto"
+    }
+    retorna "desconhecido"
+}
+
+funcao opcao(opcoes, chave, valorPadrao) {
+    se opcoes == nulo {
+        retorna valorPadrao
+    }
+    se opcoes.contem(chave) {
+        var valor = opcoes[chave]
+        se valor != nulo {
+            retorna valor
+        }
+    }
+    retorna valorPadrao
+}
+
+// ── Indice ──
+
+// Rótulos de linhas ou colunas (como pd.Index).
+classe Indice {
+    tipoEstrutura: texto
+    valores: vetor
+    nome: qualquer
+    tipoDado: texto
+    tamanho: número
+    forma: vetor
+    dados: vetor
+
+    construtor(dados, opcoes = nulo) {
+        isto.tipoEstrutura = "Indice"
+        se ehVetor(dados) {
+            isto.valores = copiarVetor(dados)
+        } senao {
+            var unico = [dados]
+            isto.valores = unico
+        }
+        isto.nome = opcao(opcoes, "nome", nulo)
+        isto.tipoDado = opcao(opcoes, "tipoDado", inferirTipoDado(isto.valores, falso))
+        isto.tamanho = isto.valores.tamanho()
+        var forma = [isto.tamanho]
+        isto.forma = forma
+        isto.dados = copiarVetor(isto.valores)
+    }
+
+    // Posição do rótulo, ou -1.
+    obter(rotulo) {
+        retorna posicaoNoVetor(isto.valores, rotulo)
+    }
+
+    contem(rotulo) {
+        retorna posicaoNoVetor(isto.valores, rotulo) >= 0
+    }
+
+    unico() {
+        retorna valoresUnicos(isto.valores)
+    }
+
+    duplicadas() {
+        var resultado = []
+        var i = 0
+        enquanto i < isto.valores.tamanho() {
+            resultado.adicionar(posicaoNoVetor(isto.valores, isto.valores[i]) != i)
+            i = i + 1
+        }
+        retorna resultado
+    }
+
+    paraVetor() {
+        retorna copiarVetor(isto.valores)
+    }
+
+    paraTexto() {
+        var sufixo = ""
+        se isto.nome != nulo e isto.nome != "" {
+            sufixo = ", nome='" + texto(isto.nome) + "'"
+        }
+        retorna "Indice(" + texto(isto.tamanho) + " elementos" + sufixo + ")"
+    }
+
+    copia() {
+        retorna Indice(isto.valores, { "nome": isto.nome, "tipoDado": isto.tipoDado })
+    }
+
+    get(posicao) {
+        se posicao < 0 ou posicao >= isto.valores.tamanho() {
+            falhar "Posição " + texto(posicao) + " fora dos limites do índice (tamanho: " + texto(isto.valores.tamanho()) + ")"
+        }
+        retorna isto.valores[posicao]
+    }
+}
+
+// ── Serie ──
+
+// Vetor com rótulos (como pd.Series).
+classe Serie {
+    tipoEstrutura: texto
+    dados: vetor
+    indice: qualquer
+    nome: qualquer
+    tipoDado: texto
+    tamanho: número
+    forma: vetor
+
+    construtor(dados, opcoes = nulo) {
+        isto.tipoEstrutura = "Serie"
+        se ehVetor(dados) {
+            isto.dados = copiarVetor(dados)
+        } senao {
+            var unico = [dados]
+            isto.dados = unico
+        }
+        isto.nome = opcao(opcoes, "nome", nulo)
+        var rotulos = opcao(opcoes, "indice", nulo)
+        se rotulos == nulo {
+            isto.indice = Indice(vetorDeIndices(isto.dados.tamanho()), { "nome": isto.nome })
+        } senao {
+            isto.indice = Indice(rotulos, { "nome": isto.nome })
+        }
+        isto.tipoDado = opcao(opcoes, "tipoDado", inferirTipoDado(isto.dados, verdadeiro))
+        isto.tamanho = isto.dados.tamanho()
+        var forma = [isto.tamanho]
+        isto.forma = forma
+    }
+
+    nova(dados, rotulos, nome, tipoDado) {
+        retorna Serie(dados, { "indice": rotulos, "nome": nome, "tipoDado": tipoDado })
+    }
+
+    cabeca(n = 5) {
+        var quantidade = n
+        se quantidade > isto.dados.tamanho() {
+            quantidade = isto.dados.tamanho()
+        }
+        retorna isto.nova(fatiarVetor(isto.dados, 0, quantidade), fatiarVetor(isto.indice.paraVetor(), 0, quantidade), isto.nome, isto.tipoDado)
+    }
+
+    cauda(n = 5) {
+        var quantidade = n
+        se quantidade > isto.dados.tamanho() {
+            quantidade = isto.dados.tamanho()
+        }
+        var inicio = isto.dados.tamanho() - quantidade
+        retorna isto.nova(fatiarVetor(isto.dados, inicio, isto.dados.tamanho()), fatiarVetor(isto.indice.paraVetor(), inicio, isto.dados.tamanho()), isto.nome, isto.tipoDado)
+    }
+
+    unico() {
+        retorna valoresUnicos(isto.dados)
+    }
+
+    // Frequência de cada valor (chaves em texto).
+    contagemValores() {
+        var contagem = {}
+        var i = 0
+        enquanto i < isto.dados.tamanho() {
+            var chave = textoJs(isto.dados[i])
+            se contagem.contem(chave) {
+                contagem[chave] = contagem[chave] + 1
+            } senao {
+                contagem[chave] = 1
+            }
+            i = i + 1
+        }
+        retorna contagem
+    }
+
+    nomeDerivado(sufixo) {
+        se isto.nome == nulo {
+            retorna "undefined" + sufixo
+        }
+        retorna texto(isto.nome) + sufixo
+    }
+
+    temNulo() {
+        var resultado = []
+        var i = 0
+        enquanto i < isto.dados.tamanho() {
+            resultado.adicionar(isto.dados[i] == nulo)
+            i = i + 1
+        }
+        retorna Serie(resultado, { "indice": isto.indice.paraVetor(), "nome": isto.nomeDerivado("_nulo") })
+    }
+
+    naoTemNulo() {
+        var resultado = []
+        var i = 0
+        enquanto i < isto.dados.tamanho() {
+            resultado.adicionar(isto.dados[i] != nulo)
+            i = i + 1
+        }
+        retorna Serie(resultado, { "indice": isto.indice.paraVetor(), "nome": isto.nomeDerivado("_nao_nulo") })
+    }
+
+    removerNulo() {
+        var dadosLimpos = []
+        var rotulosLimpos = []
+        var i = 0
+        enquanto i < isto.dados.tamanho() {
+            se isto.dados[i] != nulo {
+                dadosLimpos.adicionar(isto.dados[i])
+                rotulosLimpos.adicionar(isto.indice.get(i))
+            }
+            i = i + 1
+        }
+        retorna isto.nova(dadosLimpos, rotulosLimpos, isto.nome, isto.tipoDado)
+    }
+
+    preencherNulo(valor) {
+        var resultado = []
+        var i = 0
+        enquanto i < isto.dados.tamanho() {
+            se isto.dados[i] == nulo {
+                resultado.adicionar(valor)
+            } senao {
+                resultado.adicionar(isto.dados[i])
+            }
+            i = i + 1
+        }
+        retorna isto.nova(resultado, isto.indice.paraVetor(), isto.nome, isto.tipoDado)
+    }
+
+    reordenar(posicoes) {
+        var dadosOrdenados = []
+        var rotulosOrdenados = []
+        var i = 0
+        enquanto i < posicoes.tamanho() {
+            dadosOrdenados.adicionar(isto.dados[posicoes[i]])
+            rotulosOrdenados.adicionar(isto.indice.get(posicoes[i]))
+            i = i + 1
+        }
+        retorna isto.nova(dadosOrdenados, rotulosOrdenados, isto.nome, isto.tipoDado)
+    }
+
+    ordenarValores(crescente = verdadeiro) {
+        var valores = isto.dados
+        var posicoes = ordenarPosicoes(valores.tamanho(), funcao(a, b) {
+            var comparacao = compararValores(valores[a], valores[b])
+            se crescente {
+                retorna comparacao
+            }
+            retorna 0 - comparacao
+        })
+        retorna isto.reordenar(posicoes)
+    }
+
+    ordenarIndice(crescente = verdadeiro) {
+        var rotulos = isto.indice.paraVetor()
+        var posicoes = ordenarPosicoes(rotulos.tamanho(), funcao(a, b) {
+            var comparacao = compararValores(rotulos[a], rotulos[b])
+            se crescente {
+                retorna comparacao
+            }
+            retorna 0 - comparacao
+        })
+        retorna isto.reordenar(posicoes)
+    }
+
+    get(posicao) {
+        se posicao < 0 ou posicao >= isto.dados.tamanho() {
+            falhar "Posição " + texto(posicao) + " fora dos limites da série (tamanho: " + texto(isto.dados.tamanho()) + ")"
+        }
+        retorna isto.dados[posicao]
+    }
+
+    // Valor pelo rótulo, ou nulo.
+    obterPorRotulo(rotulo) {
+        var posicao = isto.indice.obter(rotulo)
+        se posicao < 0 {
+            retorna nulo
+        }
+        retorna isto.dados[posicao]
+    }
+
+    // Aplica funcaoAplicada(valor, rotulo) a cada elemento.
+    aplicar(funcaoAplicada) {
+        var resultado = []
+        var i = 0
+        enquanto i < isto.dados.tamanho() {
+            resultado.adicionar(funcaoAplicada(isto.dados[i], isto.indice.get(i)))
+            i = i + 1
+        }
+        retorna Serie(resultado, { "indice": isto.indice.paraVetor(), "nome": isto.nome })
+    }
+
+    // Mantém os elementos cuja posição na máscara (vetor de lógicos ou Serie) é verdadeira.
+    filtrar(mascara) {
+        var booleanos = vetorDaMascara(mascara)
+        se booleanos.tamanho() != isto.dados.tamanho() {
+            falhar "A máscara deve ter o mesmo tamanho da série"
+        }
+        var dadosFiltrados = []
+        var rotulosFiltrados = []
+        var i = 0
+        enquanto i < isto.dados.tamanho() {
+            se booleanos[i] {
+                dadosFiltrados.adicionar(isto.dados[i])
+                rotulosFiltrados.adicionar(isto.indice.get(i))
+            }
+            i = i + 1
+        }
+        retorna isto.nova(dadosFiltrados, rotulosFiltrados, isto.nome, isto.tipoDado)
+    }
+
+    copia() {
+        retorna isto.nova(isto.dados, isto.indice.paraVetor(), isto.nome, isto.tipoDado)
+    }
+
+    paraVetor() {
+        retorna copiarVetor(isto.dados)
+    }
+
+    paraTexto() {
+        var linhas = []
+        var i = 0
+        enquanto i < isto.dados.tamanho() e i < 5 {
+            linhas.adicionar(textoJs(isto.indice.get(i)) + "\t" + textoJs(isto.dados[i]))
+            i = i + 1
+        }
+        se isto.dados.tamanho() > 5 {
+            linhas.adicionar("...\t...")
+            var j = isto.dados.tamanho() - 2
+            enquanto j < isto.dados.tamanho() {
+                linhas.adicionar(textoJs(isto.indice.get(j)) + "\t" + textoJs(isto.dados[j]))
+                j = j + 1
+            }
+        }
+        var titulo = "Serie"
+        var nomeExibido = "None"
+        se isto.nome != nulo e isto.nome != "" {
+            titulo = texto(isto.nome)
+            nomeExibido = texto(isto.nome)
+        }
+        retorna titulo + "\n" + linhas.juntar("\n") + "\nNome: " + nomeExibido + ", dtype: " + texto(isto.tipoDado)
+    }
+}
+
+// ── RecorteDados ──
+
+// Tabela com rótulos de linhas e colunas (como pd.DataFrame). Aceita um dicionário de
+// colunas ({ "a": [1, 2] }), um vetor de dicionários ([{ "a": 1 }, { "a": 2 }]) ou outro
+// RecorteDados (cópia); opções: { "indice": [...] }.
+classe RecorteDados {
+    tipoEstrutura: texto
+    series: dicionário
+    indice: qualquer
+    colunas: qualquer
+    forma: vetor
+    nomeColunas: vetor
+
+    construtor(dados, opcoes = nulo) {
+        isto.tipoEstrutura = "RecorteDados"
+        var series = {}
+        isto.series = series
+        var rotulos = opcao(opcoes, "indice", nulo)
+        se ehInstancia(dados, "RecorteDados") {
+            var nomes = dados.colunas.paraVetor()
+            var i = 0
+            enquanto i < nomes.tamanho() {
+                // No delegua-node, guardar direto num dicionário o objeto devolvido por uma
+                // cadeia de métodos deixa a referência solta; passa por uma variável.
+                var serieCopiada = dados.series[nomes[i]].copia()
+                series[nomes[i]] = serieCopiada
+                i = i + 1
+            }
+            isto.indice = dados.indice.copia()
+            isto.colunas = dados.colunas.copia()
+        } senao se ehVetor(dados) e dados.tamanho() > 0 e ehDicionario(dados[0]) {
+            isto.inicializarDeVetor(dados, rotulos)
+        } senao se ehVetor(dados) e dados.tamanho() == 0 {
+            isto.inicializarDeObjeto({}, rotulos)
+        } senao se ehDicionario(dados) {
+            isto.inicializarDeObjeto(dados, rotulos)
+        } senao {
+            falhar "RecorteDados espera um dicionário de colunas, um vetor de dicionários ou outro RecorteDados"
+        }
+        isto.atualizarCampos()
+    }
+
+    atualizarCampos() {
+        var forma = [isto.indice.tamanho, isto.colunas.tamanho]
+        isto.forma = forma
+        isto.nomeColunas = isto.colunas.paraVetor()
+    }
+
+    inicializarDeObjeto(dados, rotulos) {
+        var nomes = dados.chaves()
+        var tamanho = 0
+        se nomes.tamanho() > 0 {
+            tamanho = dados[nomes[0]].tamanho()
+        }
+        var i = 0
+        enquanto i < nomes.tamanho() {
+            var tamanhoColuna = dados[nomes[i]].tamanho()
+            se tamanhoColuna != tamanho {
+                falhar "Todas as colunas devem ter o mesmo tamanho. Coluna '" + texto(nomes[i]) + "' tem tamanho " + texto(tamanhoColuna) + ", esperado " + texto(tamanho)
+            }
+            i = i + 1
+        }
+        se rotulos == nulo {
+            isto.indice = Indice(vetorDeIndices(tamanho))
+        } senao {
+            isto.indice = Indice(rotulos)
+        }
+        var j = 0
+        enquanto j < nomes.tamanho() {
+            isto.series[nomes[j]] = Serie(dados[nomes[j]], { "indice": isto.indice.paraVetor(), "nome": nomes[j] })
+            j = j + 1
+        }
+        isto.colunas = Indice(nomes)
+    }
+
+    inicializarDeVetor(dados, rotulos) {
+        var nomes = dados[0].chaves()
+        se rotulos == nulo {
+            isto.indice = Indice(vetorDeIndices(dados.tamanho()))
+        } senao {
+            isto.indice = Indice(rotulos)
+        }
+        var j = 0
+        enquanto j < nomes.tamanho() {
+            var valores = []
+            var i = 0
+            enquanto i < dados.tamanho() {
+                se dados[i].contem(nomes[j]) {
+                    valores.adicionar(dados[i][nomes[j]])
+                } senao {
+                    valores.adicionar(nulo)
+                }
+                i = i + 1
+            }
+            isto.series[nomes[j]] = Serie(valores, { "indice": isto.indice.paraVetor(), "nome": nomes[j] })
+            j = j + 1
+        }
+        isto.colunas = Indice(nomes)
+    }
+
+    // Dicionário coluna → vetor de valores (só as colunas dadas).
+    colunasComoDicionario(nomes, inicio, fim) {
+        var novosDados = {}
+        var i = 0
+        enquanto i < nomes.tamanho() {
+            novosDados[nomes[i]] = fatiarVetor(isto.series[nomes[i]].dados, inicio, fim)
+            i = i + 1
+        }
+        retorna novosDados
+    }
+
+    cabeca(n = 5) {
+        var quantidade = n
+        se quantidade > isto.indice.tamanho {
+            quantidade = isto.indice.tamanho
+        }
+        retorna RecorteDados(isto.colunasComoDicionario(isto.nomeColunas, 0, quantidade), { "indice": fatiarVetor(isto.indice.paraVetor(), 0, quantidade) })
+    }
+
+    cauda(n = 5) {
+        var quantidade = n
+        se quantidade > isto.indice.tamanho {
+            quantidade = isto.indice.tamanho
+        }
+        var inicio = isto.indice.tamanho - quantidade
+        retorna RecorteDados(isto.colunasComoDicionario(isto.nomeColunas, inicio, isto.indice.tamanho), { "indice": fatiarVetor(isto.indice.paraVetor(), inicio, isto.indice.tamanho) })
+    }
+
+    info() {
+        var resultado = "DadosTabela com " + texto(isto.indice.tamanho) + " registros e " + texto(isto.colunas.tamanho) + " colunas\n"
+        resultado = resultado + "\nInformações das colunas:\n"
+        var i = 0
+        enquanto i < isto.nomeColunas.tamanho() {
+            var serie = isto.series[isto.nomeColunas[i]]
+            var naoNulos = 0
+            var k = 0
+            enquanto k < serie.dados.tamanho() {
+                se serie.dados[k] != nulo {
+                    naoNulos = naoNulos + 1
+                }
+                k = k + 1
+            }
+            resultado = resultado + texto(isto.nomeColunas[i]) + ": " + texto(naoNulos) + " valores não-nulos, tipo " + texto(serie.tipoDado) + "\n"
+            i = i + 1
+        }
+        retorna resultado
+    }
+
+    // Estatísticas (contagem, média, mínimo, mediana, máximo) das colunas com números.
+    descrever() {
+        var descricoes = {}
+        var i = 0
+        enquanto i < isto.nomeColunas.tamanho() {
+            var serie = isto.series[isto.nomeColunas[i]]
+            var numeros = []
+            var k = 0
+            enquanto k < serie.dados.tamanho() {
+                se ehNumero(serie.dados[k]) {
+                    numeros.adicionar(serie.dados[k])
+                }
+                k = k + 1
+            }
+            se numeros.tamanho() > 0 {
+                var posicoes = ordenarPosicoes(numeros.tamanho(), funcao(a, b) {
+                    retorna compararValores(numeros[a], numeros[b])
+                })
+                var ordenados = []
+                var soma = 0
+                var p = 0
+                enquanto p < posicoes.tamanho() {
+                    ordenados.adicionar(numeros[posicoes[p]])
+                    soma = soma + numeros[p]
+                    p = p + 1
+                }
+                var quantidade = ordenados.tamanho()
+                var mediana = ordenados[piso(quantidade / 2)]
+                se quantidade % 2 == 0 {
+                    mediana = (ordenados[quantidade / 2 - 1] + ordenados[quantidade / 2]) / 2
+                }
+                var estatisticas = [quantidade, soma / quantidade, ordenados[0], mediana, ordenados[quantidade - 1]]
+                descricoes[isto.nomeColunas[i]] = estatisticas
+            }
+            i = i + 1
+        }
+        retorna RecorteDados(descricoes, { "indice": ["contagem", "média", "mínimo", "mediana", "máximo"] })
+    }
+
+    selecionarColuna(coluna) {
+        se nao isto.series.contem(coluna) {
+            falhar "Coluna '" + texto(coluna) + "' não encontrada"
+        }
+        retorna isto.series[coluna].copia()
+    }
+
+    selecionarColunas(colunas) {
+        var i = 0
+        enquanto i < colunas.tamanho() {
+            se nao isto.series.contem(colunas[i]) {
+                falhar "Coluna '" + texto(colunas[i]) + "' não encontrada"
+            }
+            i = i + 1
+        }
+        retorna RecorteDados(isto.colunasComoDicionario(colunas, 0, isto.indice.tamanho), { "indice": isto.indice.paraVetor() })
+    }
+
+    // Adiciona (ou substitui) uma coluna neste RecorteDados e o devolve.
+    adicionarColuna(nome, valores) {
+        se valores.tamanho() != isto.indice.tamanho {
+            falhar "A coluna deve ter " + texto(isto.indice.tamanho) + " elementos, recebido " + texto(valores.tamanho())
+        }
+        isto.series[nome] = Serie(valores, { "indice": isto.indice.paraVetor(), "nome": nome })
+        isto.colunas = Indice(isto.series.chaves())
+        isto.atualizarCampos()
+        retorna isto
+    }
+
+    remover(colunas) {
+        var mantidas = []
+        var i = 0
+        enquanto i < isto.nomeColunas.tamanho() {
+            se posicaoNoVetor(colunas, isto.nomeColunas[i]) < 0 {
+                mantidas.adicionar(isto.nomeColunas[i])
+            }
+            i = i + 1
+        }
+        retorna RecorteDados(isto.colunasComoDicionario(mantidas, 0, isto.indice.tamanho), { "indice": isto.indice.paraVetor() })
+    }
+
+    renomear(mapeamento) {
+        var novosDados = {}
+        var i = 0
+        enquanto i < isto.nomeColunas.tamanho() {
+            var nomeAntigo = isto.nomeColunas[i]
+            var novoNome = nomeAntigo
+            se mapeamento.contem(nomeAntigo) e mapeamento[nomeAntigo] != nulo e mapeamento[nomeAntigo] != "" {
+                novoNome = mapeamento[nomeAntigo]
+            }
+            novosDados[novoNome] = copiarVetor(isto.series[nomeAntigo].dados)
+            i = i + 1
+        }
+        retorna RecorteDados(novosDados, { "indice": isto.indice.paraVetor() })
+    }
+
+    removerNulo() {
+        var mascara = []
+        var linha = 0
+        enquanto linha < isto.indice.tamanho {
+            var completa = verdadeiro
+            var i = 0
+            enquanto i < isto.nomeColunas.tamanho() {
+                se isto.series[isto.nomeColunas[i]].get(linha) == nulo {
+                    completa = falso
+                }
+                i = i + 1
+            }
+            mascara.adicionar(completa)
+            linha = linha + 1
+        }
+        retorna isto.filtrar(mascara)
+    }
+
+    preencherNulo(valor) {
+        var novosDados = {}
+        var i = 0
+        enquanto i < isto.nomeColunas.tamanho() {
+            novosDados[isto.nomeColunas[i]] = isto.series[isto.nomeColunas[i]].preencherNulo(valor).dados
+            i = i + 1
+        }
+        retorna RecorteDados(novosDados, { "indice": isto.indice.paraVetor() })
+    }
+
+    // Remove linhas repetidas (comparando as colunas dadas, ou todas).
+    removerDuplicatas(subconjunto = nulo) {
+        var colunas = valorOu(subconjunto, isto.nomeColunas)
+        var vistas = {}
+        var mascara = []
+        var linha = 0
+        enquanto linha < isto.indice.tamanho {
+            var partes = []
+            var i = 0
+            enquanto i < colunas.tamanho() {
+                se isto.series.contem(colunas[i]) {
+                    partes.adicionar(textoJs(isto.series[colunas[i]].get(linha)))
+                } senao {
+                    partes.adicionar("")
+                }
+                i = i + 1
+            }
+            var chave = partes.juntar("|")
+            se vistas.contem(chave) {
+                mascara.adicionar(falso)
+            } senao {
+                vistas[chave] = verdadeiro
+                mascara.adicionar(verdadeiro)
+            }
+            linha = linha + 1
+        }
+        retorna isto.filtrar(mascara)
+    }
+
+    // Mantém as linhas cuja posição na máscara (vetor de lógicos) é verdadeira.
+    filtrar(mascara) {
+        se mascara.tamanho() != isto.indice.tamanho {
+            falhar "A máscara deve ter " + texto(isto.indice.tamanho) + " elementos"
+        }
+        var novosDados = {}
+        var i = 0
+        enquanto i < isto.nomeColunas.tamanho() {
+            var vazia = []
+            novosDados[isto.nomeColunas[i]] = vazia
+            i = i + 1
+        }
+        var novoIndice = []
+        var linha = 0
+        enquanto linha < isto.indice.tamanho {
+            se mascara[linha] {
+                novoIndice.adicionar(isto.indice.get(linha))
+                var j = 0
+                enquanto j < isto.nomeColunas.tamanho() {
+                    novosDados[isto.nomeColunas[j]].adicionar(isto.series[isto.nomeColunas[j]].get(linha))
+                    j = j + 1
+                }
+            }
+            linha = linha + 1
+        }
+        retorna RecorteDados(novosDados, { "indice": novoIndice })
+    }
+
+    copia() {
+        retorna RecorteDados(isto)
+    }
+
+    obterPosicao(linha, coluna) {
+        se coluna < 0 ou coluna >= isto.nomeColunas.tamanho() {
+            falhar "Coluna " + texto(coluna) + " não existe"
+        }
+        retorna isto.series[isto.nomeColunas[coluna]].get(linha)
+    }
+
+    obterRotulo(linhaRotulo, colunaRotulo) {
+        se nao isto.series.contem(colunaRotulo) {
+            falhar "Coluna '" + texto(colunaRotulo) + "' não encontrada"
+        }
+        retorna isto.series[colunaRotulo].obterPorRotulo(linhaRotulo)
+    }
+
+    // Aplica funcaoAplicada(serie) a cada coluna; devolve dicionário coluna → resultado.
+    aplicar(funcaoAplicada) {
+        var resultado = {}
+        var i = 0
+        enquanto i < isto.nomeColunas.tamanho() {
+            resultado[isto.nomeColunas[i]] = funcaoAplicada(isto.series[isto.nomeColunas[i]])
+            i = i + 1
+        }
+        retorna resultado
+    }
+
+    paraVetorObjetos() {
+        var resultado = []
+        var linha = 0
+        enquanto linha < isto.indice.tamanho {
+            var objeto = {}
+            var i = 0
+            enquanto i < isto.nomeColunas.tamanho() {
+                objeto[isto.nomeColunas[i]] = isto.series[isto.nomeColunas[i]].get(linha)
+                i = i + 1
+            }
+            resultado.adicionar(objeto)
+            linha = linha + 1
+        }
+        retorna resultado
+    }
+
+    paraTexto() {
+        var linhas = []
+        var linha = 0
+        enquanto linha < isto.indice.tamanho e linha < 5 {
+            var valores = []
+            var i = 0
+            enquanto i < isto.nomeColunas.tamanho() {
+                valores.adicionar(textoJs(isto.series[isto.nomeColunas[i]].get(linha)))
+                i = i + 1
+            }
+            linhas.adicionar(valores.juntar("\t"))
+            linha = linha + 1
+        }
+        se isto.indice.tamanho > 5 {
+            linhas.adicionar("...")
+        }
+        retorna isto.nomeColunas.juntar("\t") + "\n" + linhas.juntar("\n")
+    }
+}
+
+// ── IndiceTemporal ──
+
+// Índice de datas para séries temporais. Aceita Data, textos ISO 8601 e milissegundos;
+// opções: { "timezone": horas, "formato": "YYYY-MM-DD" }.
+classe IndiceTemporal {
+    tipoEstrutura: texto
+    datas: vetor
+    deslocamentoFuso: número
+    formato: texto
+    ano: vetor
+    mes: vetor
+    dia: vetor
+    diasemana: vetor
+    hora: vetor
+    minuto: vetor
+    segundo: vetor
+    timestamp: vetor
+    formato_str: vetor
+    comprimento: número
+    dados: vetor
+
+    construtor(dados, opcoes = nulo) {
+        isto.tipoEstrutura = "IndiceTemporal"
+        isto.deslocamentoFuso = opcao(opcoes, "timezone", 0) * 60
+        isto.formato = opcao(opcoes, "formato", "YYYY-MM-DD")
+        var datas = []
+        var i = 0
+        enquanto i < dados.tamanho() {
+            datas.adicionar(Data(paraData(dados[i]).milissegundos))
+            i = i + 1
+        }
+        isto.datas = datas
+        var anos = []
+        var meses = []
+        var dias = []
+        var diasSemana = []
+        var horas = []
+        var minutos = []
+        var segundos = []
+        var marcas = []
+        var formatadas = []
+        var j = 0
+        enquanto j < datas.tamanho() {
+            var data = datas[j]
+            anos.adicionar(data.ano)
+            meses.adicionar(data.mes)
+            dias.adicionar(data.dia)
+            diasSemana.adicionar(data.diaSemana)
+            horas.adicionar(data.hora)
+            minutos.adicionar(data.minuto)
+            segundos.adicionar(data.segundo)
+            marcas.adicionar(data.milissegundos)
+            formatadas.adicionar(formatarData(data, isto.formato))
+            j = j + 1
+        }
+        isto.ano = anos
+        isto.mes = meses
+        isto.dia = dias
+        isto.diasemana = diasSemana
+        isto.hora = horas
+        isto.minuto = minutos
+        isto.segundo = segundos
+        isto.timestamp = marcas
+        isto.formato_str = formatadas
+        isto.comprimento = datas.tamanho()
+        isto.dados = copiarVetor(datas)
+    }
+
+    novo(datas) {
+        retorna IndiceTemporal(datas, { "timezone": isto.deslocamentoFuso / 60, "formato": isto.formato })
+    }
+
+    obter(posicao) {
+        se posicao < 0 ou posicao >= isto.datas.tamanho() {
+            falhar "Índice fora do alcance: " + texto(posicao)
+        }
+        retorna isto.datas[posicao]
+    }
+
+    // Mantém as datas para as quais predicado(data, posicao) é verdadeiro.
+    filtrar(predicado) {
+        var filtradas = []
+        var i = 0
+        enquanto i < isto.datas.tamanho() {
+            se predicado(isto.datas[i], i) {
+                filtradas.adicionar(isto.datas[i])
+            }
+            i = i + 1
+        }
+        retorna isto.novo(filtradas)
+    }
+
+    // Vetor com funcaoAplicada(data, posicao) de cada data.
+    mapear(funcaoAplicada) {
+        var resultado = []
+        var i = 0
+        enquanto i < isto.datas.tamanho() {
+            resultado.adicionar(funcaoAplicada(isto.datas[i], i))
+            i = i + 1
+        }
+        retorna resultado
+    }
+
+    // Datas entre inicio e fim (inclusive), dados como Data ou texto.
+    entre(dataInicio, dataFim) {
+        var inicio = paraData(dataInicio).milissegundos
+        var fim = paraData(dataFim).milissegundos
+        var filtradas = []
+        var i = 0
+        enquanto i < isto.datas.tamanho() {
+            var marca = isto.datas[i].milissegundos
+            se marca >= inicio e marca <= fim {
+                filtradas.adicionar(isto.datas[i])
+            }
+            i = i + 1
+        }
+        retorna isto.novo(filtradas)
+    }
+
+    minima() {
+        se isto.datas.tamanho() == 0 {
+            falhar "IndiceTemporal vazio"
+        }
+        var menor = isto.datas[0].milissegundos
+        var i = 1
+        enquanto i < isto.datas.tamanho() {
+            se isto.datas[i].milissegundos < menor {
+                menor = isto.datas[i].milissegundos
+            }
+            i = i + 1
+        }
+        retorna Data(menor)
+    }
+
+    maxima() {
+        se isto.datas.tamanho() == 0 {
+            falhar "IndiceTemporal vazio"
+        }
+        var maior = isto.datas[0].milissegundos
+        var i = 1
+        enquanto i < isto.datas.tamanho() {
+            se isto.datas[i].milissegundos > maior {
+                maior = isto.datas[i].milissegundos
+            }
+            i = i + 1
+        }
+        retorna Data(maior)
+    }
+
+    estaOrdenado() {
+        var i = 1
+        enquanto i < isto.datas.tamanho() {
+            se isto.datas[i].milissegundos < isto.datas[i - 1].milissegundos {
+                retorna falso
+            }
+            i = i + 1
+        }
+        retorna verdadeiro
+    }
+
+    ordenar() {
+        var datas = isto.datas
+        var posicoes = ordenarPosicoes(datas.tamanho(), funcao(a, b) {
+            retorna compararValores(datas[a].milissegundos, datas[b].milissegundos)
+        })
+        var ordenadas = []
+        var i = 0
+        enquanto i < posicoes.tamanho() {
+            ordenadas.adicionar(datas[posicoes[i]])
+            i = i + 1
+        }
+        retorna isto.novo(ordenadas)
+    }
+
+    // Diferenças entre datas consecutivas, em milissegundos.
+    diferencas() {
+        var resultado = []
+        var i = 1
+        enquanto i < isto.datas.tamanho() {
+            resultado.adicionar(isto.datas[i].milissegundos - isto.datas[i - 1].milissegundos)
+            i = i + 1
+        }
+        retorna resultado
+    }
+
+    // Diferenças entre datas consecutivas, em dias.
+    diferencaDias() {
+        var diferencasMs = isto.diferencas()
+        var resultado = []
+        var i = 0
+        enquanto i < diferencasMs.tamanho() {
+            resultado.adicionar(diferencasMs[i] / MILISSEGUNDOS_POR_DIA)
+            i = i + 1
+        }
+        retorna resultado
+    }
+
+    // Como toString() do delegua-dados. (No delegua-node, `toString` é o do JavaScript;
+    // use paraTexto.)
+    toString() {
+        retorna isto.paraTexto()
+    }
+
+    paraTexto() {
+        var primeira = "vazio"
+        var ultima = ""
+        se isto.datas.tamanho() > 0 {
+            primeira = isto.datas[0].toISOString()
+            ultima = isto.datas[isto.datas.tamanho() - 1].toISOString()
+        }
+        retorna "IndiceTemporal(" + texto(isto.datas.tamanho()) + " elementos, " + primeira + " até " + ultima + ")"
+    }
+
+    inspecionar() {
+        retorna copiarVetor(isto.formato_str)
+    }
+}
+
+// Avança uma data pela frequência: D (dia), H (hora), S (semana), M (mês), Y (ano).
+funcao avancarData(data, frequencia) {
+    se frequencia == "D" {
+        retorna Data(milissegundosDeCivil(data.ano, data.mes, data.dia + 1, data.milissegundosDoDia()))
+    }
+    se frequencia == "H" {
+        retorna Data(data.milissegundos + MILISSEGUNDOS_POR_HORA)
+    }
+    se frequencia == "S" {
+        retorna Data(milissegundosDeCivil(data.ano, data.mes, data.dia + 7, data.milissegundosDoDia()))
+    }
+    se frequencia == "M" {
+        retorna Data(milissegundosDeCivil(data.ano, data.mes + 1, data.dia, data.milissegundosDoDia()))
+    }
+    se frequencia == "Y" {
+        retorna Data(milissegundosDeCivil(data.ano + 1, data.mes, data.dia, data.milissegundosDoDia()))
+    }
+    falhar "Frequência desconhecida: " + texto(frequencia)
+}
+
+// IndiceTemporal de dataInicio a dataFim (inclusive), com frequência D, H, S, M ou Y.
+// Meses e anos mantêm o dia (31 de janeiro + 1 mês = 2 de março, como no JavaScript).
+funcao criarIntervaloDatas(dataInicio, dataFim, frequencia = "D") {
+    var inicio = paraData(dataInicio)
+    var fim = paraData(dataFim)
+    var datas = []
+    var atual = Data(inicio.milissegundos)
+    enquanto atual.milissegundos <= fim.milissegundos {
+        datas.adicionar(atual)
+        atual = avancarData(atual, frequencia)
+    }
+    retorna IndiceTemporal(datas)
+}
+
+// ── Reamostrador ──
+
+// Reamostragem de um RecorteDados com um IndiceTemporal de mesmo comprimento, na
+// frequência D, H, M, Y ou S (semana).
+classe Reamostrador {
+    tipoEstrutura: texto
+    dados: qualquer
+    indiceTemporal: qualquer
+    frequencia: texto
+
+    construtor(dados, indiceTemporal, frequencia) {
+        se indiceTemporal.comprimento != dados.forma[0] {
+            falhar "IndiceTemporal (" + texto(indiceTemporal.comprimento) + ") e RecorteDados (" + texto(dados.forma[0]) + ") têm comprimentos diferentes"
+        }
+        isto.tipoEstrutura = "Reamostrador"
+        isto.dados = dados
+        isto.indiceTemporal = indiceTemporal
+        isto.frequencia = frequencia
+    }
+
+    numeroSemana(data) {
+        var primeiroDia = Data(milissegundosDeCivil(data.ano, 1, 1, 0))
+        var diasPassados = (data.milissegundos - primeiroDia.milissegundos) / MILISSEGUNDOS_POR_DIA
+        retorna teto((diasPassados + primeiroDia.diaSemana + 1) / 7)
+    }
+
+    chaveFrequencia(data) {
+        se isto.frequencia == "D" {
+            retorna piso(data.milissegundos / MILISSEGUNDOS_POR_DIA)
+        }
+        se isto.frequencia == "H" {
+            retorna piso(data.milissegundos / MILISSEGUNDOS_POR_HORA)
+        }
+        se isto.frequencia == "M" {
+            retorna data.ano * 100 + data.mes
+        }
+        se isto.frequencia == "Y" {
+            retorna data.ano
+        }
+        se isto.frequencia == "S" {
+            retorna data.ano * 100 + isto.numeroSemana(data)
+        }
+        falhar "Frequência desconhecida: " + texto(isto.frequencia)
+    }
+
+    // Início do período da chave (o dia, a hora, o 1º do mês, o 1º de janeiro); para
+    // semanas, o dia da primeira data do grupo.
+    inicioPeriodo(chave, data) {
+        se isto.frequencia == "D" {
+            retorna Data(chave * MILISSEGUNDOS_POR_DIA)
+        }
+        se isto.frequencia == "H" {
+            retorna Data(chave * MILISSEGUNDOS_POR_HORA)
+        }
+        se isto.frequencia == "M" {
+            retorna Data(milissegundosDeCivil(data.ano, data.mes, 1, 0))
+        }
+        se isto.frequencia == "Y" {
+            retorna Data(milissegundosDeCivil(data.ano, 1, 1, 0))
+        }
+        retorna Data(milissegundosDeCivil(data.ano, data.mes, data.dia, 0))
+    }
+
+    colunasNumericas() {
+        var resultado = []
+        var nomes = isto.dados.nomeColunas
+        var i = 0
+        enquanto i < nomes.tamanho() {
+            var valores = isto.dados.selecionarColuna(nomes[i]).dados
+            var k = 0
+            enquanto k < valores.tamanho() {
+                se ehNumero(valores[k]) {
+                    resultado.adicionar(nomes[i])
+                    sustar
+                }
+                k = k + 1
+            }
+            i = i + 1
+        }
+        retorna resultado
+    }
+
+    aplicarAgregacao(agregacao, valores) {
+        se valores.tamanho() == 0 {
+            retorna nulo
+        }
+        se agregacao == "primeiro" {
+            retorna valores[0]
+        }
+        se agregacao == "ultimo" {
+            retorna valores[valores.tamanho() - 1]
+        }
+        se agregacao == "contar" {
+            retorna valores.tamanho()
+        }
+        var soma = 0
+        var menor = valores[0]
+        var maior = valores[0]
+        var i = 0
+        enquanto i < valores.tamanho() {
+            soma = soma + valores[i]
+            se valores[i] < menor {
+                menor = valores[i]
+            }
+            se valores[i] > maior {
+                maior = valores[i]
+            }
+            i = i + 1
+        }
+        se agregacao == "media" {
+            retorna soma / valores.tamanho()
+        }
+        se agregacao == "soma" {
+            retorna soma
+        }
+        se agregacao == "minimo" {
+            retorna menor
+        }
+        se agregacao == "maximo" {
+            retorna maior
+        }
+        falhar "Agregação desconhecida: " + texto(agregacao)
+    }
+
+    // Reduz a frequência agregando cada período: media, soma, minimo, maximo, contar,
+    // primeiro ou ultimo (nas colunas numéricas ou nas dadas; nas outras, o primeiro valor).
+    // Devolve { "indice": IndiceTemporal, "dados": RecorteDados }.
+    degradar(agregacao, colunasNumero = nulo) {
+        var datas = isto.indiceTemporal.dados
+        var chaves = []
+        var grupos = {}
+        var inicios = []
+        var i = 0
+        enquanto i < datas.tamanho() {
+            var chave = texto(isto.chaveFrequencia(datas[i]))
+            se grupos.contem(chave) {
+                grupos[chave].adicionar(i)
+            } senao {
+                var novoGrupo = [i]
+                grupos[chave] = novoGrupo
+                chaves.adicionar(chave)
+                inicios.adicionar(isto.inicioPeriodo(isto.chaveFrequencia(datas[i]), datas[i]))
+            }
+            i = i + 1
+        }
+        var numericas = valorOu(colunasNumero, isto.colunasNumericas())
+        var nomes = isto.dados.nomeColunas
+        var novasLinhas = {}
+        var c = 0
+        enquanto c < nomes.tamanho() {
+            var vazia = []
+            novasLinhas[nomes[c]] = vazia
+            c = c + 1
+        }
+        var g = 0
+        enquanto g < chaves.tamanho() {
+            var indices = grupos[chaves[g]]
+            var n = 0
+            enquanto n < nomes.tamanho() {
+                var coluna = nomes[n]
+                se posicaoNoVetor(numericas, coluna) >= 0 {
+                    var valores = []
+                    var k = 0
+                    enquanto k < indices.tamanho() {
+                        var valor = isto.dados.obterRotulo(indices[k], coluna)
+                        se ehNumero(valor) e valor == valor {
+                            valores.adicionar(valor)
+                        }
+                        k = k + 1
+                    }
+                    novasLinhas[coluna].adicionar(isto.aplicarAgregacao(agregacao, valores))
+                } senao {
+                    novasLinhas[coluna].adicionar(isto.dados.obterRotulo(indices[0], coluna))
+                }
+                n = n + 1
+            }
+            g = g + 1
+        }
+        var resultado = { "indice": IndiceTemporal(inicios), "dados": RecorteDados(novasLinhas) }
+        retorna resultado
+    }
+
+    incremento() {
+        se isto.frequencia == "H" {
+            retorna MILISSEGUNDOS_POR_HORA
+        }
+        se isto.frequencia == "M" {
+            retorna 30 * MILISSEGUNDOS_POR_DIA
+        }
+        se isto.frequencia == "Y" {
+            retorna 365 * MILISSEGUNDOS_POR_DIA
+        }
+        se isto.frequencia == "S" {
+            retorna 7 * MILISSEGUNDOS_POR_DIA
+        }
+        retorna MILISSEGUNDOS_POR_DIA
+    }
+
+    indiceEnriquecido() {
+        var datas = isto.indiceTemporal.dados
+        se datas.tamanho() < 2 {
+            retorna isto.indiceTemporal
+        }
+        var novasDatas = []
+        var passo = isto.incremento()
+        var atual = datas[0].milissegundos
+        var fim = datas[datas.tamanho() - 1].milissegundos
+        enquanto atual <= fim {
+            novasDatas.adicionar(Data(atual))
+            atual = atual + passo
+        }
+        retorna IndiceTemporal(novasDatas)
+    }
+
+    interpolar(linhas) {
+        var colunas = isto.colunasNumericas()
+        var c = 0
+        enquanto c < colunas.tamanho() {
+            var valores = linhas[colunas[c]]
+            var i = 0
+            enquanto i < valores.tamanho() {
+                se valores[i] == nulo {
+                    var temAnterior = falso
+                    var anterior = 0
+                    var distanciaAnterior = 0
+                    var j = i - 1
+                    enquanto j >= 0 {
+                        se valores[j] != nulo {
+                            temAnterior = verdadeiro
+                            anterior = valores[j]
+                            distanciaAnterior = i - j
+                            sustar
+                        }
+                        j = j - 1
+                    }
+                    var temProximo = falso
+                    var proximo = 0
+                    var distanciaProximo = 0
+                    var k = i + 1
+                    enquanto k < valores.tamanho() {
+                        se valores[k] != nulo {
+                            temProximo = verdadeiro
+                            proximo = valores[k]
+                            distanciaProximo = k - i
+                            sustar
+                        }
+                        k = k + 1
+                    }
+                    se temAnterior e temProximo {
+                        var peso = distanciaAnterior / (distanciaAnterior + distanciaProximo)
+                        valores[i] = anterior * (1 - peso) + proximo * peso
+                    } senao se temAnterior {
+                        valores[i] = anterior
+                    } senao se temProximo {
+                        valores[i] = proximo
+                    }
+                }
+                i = i + 1
+            }
+            c = c + 1
+        }
+    }
+
+    // Aumenta a frequência, preenchendo as novas datas com 'ffill' (valor anterior), 'bfill'
+    // (valor seguinte) ou 'interpolacao' (linear nas colunas numéricas). Devolve
+    // { "indice": IndiceTemporal, "dados": RecorteDados }.
+    enriquecer(metodoPreenchimento = "ffill") {
+        var novoIndice = isto.indiceEnriquecido()
+        var nomes = isto.dados.nomeColunas
+        var novasLinhas = {}
+        var c = 0
+        enquanto c < nomes.tamanho() {
+            var vazia = []
+            novasLinhas[nomes[c]] = vazia
+            c = c + 1
+        }
+        var datasOriginais = isto.indiceTemporal.dados
+        var posicaoAtual = 0
+        var novasDatas: vetor = novoIndice.dados
+        var d = 0
+        enquanto d < novasDatas.tamanho() {
+            var coincide = falso
+            se posicaoAtual < datasOriginais.tamanho() {
+                var dataOriginal = datasOriginais[posicaoAtual]
+                var dataNova = novasDatas[d]
+                coincide = dataOriginal.milissegundos == dataNova.milissegundos
+            }
+            var n = 0
+            enquanto n < nomes.tamanho() {
+                var coluna = nomes[n]
+                se coincide {
+                    novasLinhas[coluna].adicionar(isto.dados.obterRotulo(posicaoAtual, coluna))
+                } senao se metodoPreenchimento == "ffill" e posicaoAtual > 0 {
+                    novasLinhas[coluna].adicionar(isto.dados.obterRotulo(posicaoAtual - 1, coluna))
+                } senao se metodoPreenchimento == "bfill" e posicaoAtual < datasOriginais.tamanho() {
+                    novasLinhas[coluna].adicionar(isto.dados.obterRotulo(posicaoAtual, coluna))
+                } senao {
+                    novasLinhas[coluna].adicionar(nulo)
+                }
+                n = n + 1
+            }
+            se coincide {
+                posicaoAtual = posicaoAtual + 1
+            }
+            d = d + 1
+        }
+        se metodoPreenchimento == "interpolacao" {
+            isto.interpolar(novasLinhas)
+        }
+        var resultado = { "indice": novoIndice, "dados": RecorteDados(novasLinhas) }
+        retorna resultado
+    }
+}
+
+// Reamostra: operacao 'degradar' (com a agregação) ou 'enriquecer' (com 'ffill').
+// Devolve { "indice": IndiceTemporal, "dados": RecorteDados }.
+funcao reamostrar(dados, indiceTemporal, frequencia, operacao = "degradar", agregacao = "media") {
+    var reamostrador = Reamostrador(dados, indiceTemporal, frequencia)
+    se operacao == "degradar" {
+        retorna reamostrador.degradar(agregacao)
+    }
+    retorna reamostrador.enriquecer("ffill")
+}
+
+// ── CSV ──
+
+// RecorteDados a partir de um texto CSV. Opções: "delimitador" (","), "temCabecalho"
+// (verdadeiro; sem cabeçalho, as colunas são coluna_0, coluna_1...), "temInicio" (linhas a
+// pular no início, 0) e "colunas" (só essas colunas). Valores numéricos viram números
+// (como Number() do JavaScript; campo vazio vira 0).
+funcao analisarCSV(conteudoCSV, opcoes = nulo) {
+    var delimitador = opcao(opcoes, "delimitador", ",")
+    var temCabecalho = opcao(opcoes, "temCabecalho", verdadeiro)
+    var temInicio = opcao(opcoes, "temInicio", 0)
+    var colunasPedidas = opcao(opcoes, "colunas", nulo)
+
+    var conteudo = texto(conteudoCSV)
+    se temInicio > 0 {
+        var linhasTexto = conteudo.dividir("\n")
+        var mantidas = []
+        var p = temInicio
+        enquanto p < linhasTexto.tamanho() {
+            var linhaTexto = linhasTexto[p]
+            se linhaTexto.terminaCom("\r") {
+                linhaTexto = linhaTexto.subtexto(0, linhaTexto.tamanho() - 1)
+            }
+            mantidas.adicionar(linhaTexto)
+            p = p + 1
+        }
+        conteudo = mantidas.juntar("\n")
+    }
+    var linhas = csv.textoParaObjetoCsv(conteudo, { "delimitador": delimitador, "cabecalho": falso, "ignorarLinhasVazias": verdadeiro })
+    se linhas.tamanho() == 0 {
+        retorna RecorteDados({})
+    }
+
+    var nomeColunas = []
+    var dadosLinhas = []
+    var inicioDados = 0
+    se temCabecalho {
+        var i = 0
+        enquanto i < linhas[0].tamanho() {
+            nomeColunas.adicionar(texto(linhas[0][i]).aparar())
+            i = i + 1
+        }
+        inicioDados = 1
+    } senao {
+        var j = 0
+        enquanto j < linhas[0].tamanho() {
+            nomeColunas.adicionar("coluna_" + texto(j))
+            j = j + 1
+        }
+    }
+    var l = inicioDados
+    enquanto l < linhas.tamanho() {
+        var campos = []
+        var k = 0
+        enquanto k < linhas[l].tamanho() {
+            campos.adicionar(texto(linhas[l][k]).aparar())
+            k = k + 1
+        }
+        dadosLinhas.adicionar(campos)
+        l = l + 1
+    }
+
+    var posicoes = vetorDeIndices(nomeColunas.tamanho())
+    se colunasPedidas != nulo {
+        var escolhidas = []
+        var nomesEscolhidos = []
+        var c = 0
+        enquanto c < colunasPedidas.tamanho() {
+            var posicao = posicaoNoVetor(nomeColunas, colunasPedidas[c])
+            se posicao < 0 {
+                falhar "Uma ou mais colunas especificadas não foram encontradas"
+            }
+            escolhidas.adicionar(posicao)
+            nomesEscolhidos.adicionar(colunasPedidas[c])
+            c = c + 1
+        }
+        posicoes = escolhidas
+        nomeColunas = nomesEscolhidos
+    }
+
+    var dados = {}
+    var n = 0
+    enquanto n < nomeColunas.tamanho() {
+        var valores = []
+        var r = 0
+        enquanto r < dadosLinhas.tamanho() {
+            var linha = dadosLinhas[r]
+            se posicoes[n] < linha.tamanho() {
+                var convertido = numeroJs(linha[posicoes[n]])
+                se convertido["ok"] {
+                    valores.adicionar(convertido["numero"])
+                } senao {
+                    valores.adicionar(linha[posicoes[n]])
+                }
+            } senao {
+                valores.adicionar(nulo)
+            }
+            r = r + 1
+        }
+        dados[nomeColunas[n]] = valores
+        n = n + 1
+    }
+    retorna RecorteDados(dados)
+}
+
+// Texto CSV de um RecorteDados. Opções: "delimitador" (",") e "indice" (falso; inclui a
+// coluna "indice" com os rótulos das linhas).
+funcao paraCSV(df, opcoes = nulo) {
+    var delimitador = opcao(opcoes, "delimitador", ",")
+    var incluirIndice = opcao(opcoes, "indice", falso)
+    var tabela = []
+    var cabecalho = []
+    se incluirIndice {
+        cabecalho.adicionar("indice")
+    }
+    var i = 0
+    enquanto i < df.nomeColunas.tamanho() {
+        cabecalho.adicionar(df.nomeColunas[i])
+        i = i + 1
+    }
+    tabela.adicionar(cabecalho)
+    var rotulos = df.indice.paraVetor()
+    var linhas = df.paraVetorObjetos()
+    var l = 0
+    enquanto l < linhas.tamanho() {
+        var valores = []
+        se incluirIndice {
+            valores.adicionar(textoJs(rotulos[l]))
+        }
+        var c = 0
+        enquanto c < df.nomeColunas.tamanho() {
+            var valor = linhas[l][df.nomeColunas[c]]
+            se valor == nulo {
+                valores.adicionar("")
+            } senao {
+                valores.adicionar(textoJs(valor))
+            }
+            c = c + 1
+        }
+        tabela.adicionar(valores)
+        l = l + 1
+    }
+    retorna csv.objetoCsvParaTexto(tabela, { "delimitador": delimitador })
+}
+
+// Lê um arquivo CSV como RecorteDados (opções de analisarCSV).
+funcao lerCSV(caminhoArquivo, opcoes = nulo) {
+    se nao arquivos.eArquivo(caminhoArquivo) {
+        falhar "Arquivo '" + texto(caminhoArquivo) + "' não encontrado"
+    }
+    retorna analisarCSV(arquivos.lerTexto(caminhoArquivo), opcoes)
+}
+
+// Grava um RecorteDados em um arquivo CSV (opções de paraCSV).
+funcao escreverCSV(df, caminhoArquivo, opcoes = nulo) {
+    se nao arquivos.escreverTexto(caminhoArquivo, paraCSV(df, opcoes)) {
+        falhar "Não foi possível escrever o arquivo CSV: " + texto(caminhoArquivo)
+    }
+}

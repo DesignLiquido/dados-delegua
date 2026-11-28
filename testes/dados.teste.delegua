@@ -1,0 +1,298 @@
+importar { grupo, teste, afirmar } de "testes"
+importar tudo como dados de "../fontes/dados.delegua"
+importar tudo como arquivos de "arquivos"
+
+// Forma canônica de um vetor, para comparar de uma vez.
+funcao canonico(valor) {
+    se valor == nulo {
+        retorna "nulo"
+    }
+    var tipoValor = tipo de valor
+    se tipoValor == "texto" {
+        retorna "'" + valor + "'"
+    }
+    se tipoValor == "lógico" ou tipoValor == "logico" {
+        se valor {
+            retorna "verdadeiro"
+        }
+        retorna "falso"
+    }
+    se tipoValor == "vetor" ou tipoValor == "tupla" ou texto(tipoValor).terminaCom("[]") {
+        var itens = []
+        var i = 0
+        enquanto i < valor.tamanho() {
+            itens.adicionar(canonico(valor[i]))
+            i = i + 1
+        }
+        retorna "[" + itens.juntar(",") + "]"
+    }
+    retorna texto(valor)
+}
+
+grupo("Indice", funcao() {
+    teste("criação, consulta e cópia", funcao() {
+        var indice = dados.Indice(["a", "b", "a"], { "nome": "letras" })
+        afirmar.igual(3, indice.tamanho)
+        afirmar.igual("[3]", canonico(indice.forma))
+        afirmar.igual("texto", indice.tipoDado)
+        afirmar.igual(1, indice.obter("b"))
+        afirmar.igual(-1, indice.obter("z"))
+        afirmar.verdadeiro(indice.contem("a"))
+        afirmar.falso(indice.contem("z"))
+        afirmar.igual("['a','b']", canonico(indice.unico()))
+        afirmar.igual("[falso,falso,verdadeiro]", canonico(indice.duplicadas()))
+        afirmar.igual("b", indice.get(1))
+        afirmar.erro(funcao() { indice.get(3) })
+        afirmar.igual("Indice(3 elementos, nome='letras')", indice.paraTexto())
+        afirmar.igual("Indice(1 elementos)", dados.Indice(["x"]).paraTexto())
+        var copia = indice.copia()
+        afirmar.igual("letras", copia.nome)
+        afirmar.igual("numero", dados.Indice([1, 2]).tipoDado)
+        afirmar.igual("desconhecido", dados.Indice([]).tipoDado)
+    })
+})
+
+grupo("Serie", funcao() {
+    teste("criação e propriedades", funcao() {
+        var serie = dados.Serie([10, 20, 30], { "indice": ["a", "b", "c"], "nome": "valores" })
+        afirmar.igual(3, serie.tamanho)
+        afirmar.igual("[3]", canonico(serie.forma))
+        afirmar.igual("numero", serie.tipoDado)
+        afirmar.igual("valores", serie.nome)
+        afirmar.igual(20, serie.get(1))
+        afirmar.igual(30, serie.obterPorRotulo("c"))
+        afirmar.nulo(serie.obterPorRotulo("z"))
+        afirmar.igual("['a','b','c']", canonico(serie.indice.paraVetor()))
+        afirmar.igual("[0,1]", canonico(dados.Serie([5, 6]).indice.paraVetor()))
+        afirmar.erro(funcao() { serie.get(-1) })
+    })
+
+    teste("cabeça, cauda e valores únicos", funcao() {
+        var serie = dados.Serie([1, 2, 3, 4, 5, 6, 7])
+        afirmar.igual("[1,2,3,4,5]", canonico(serie.cabeca().paraVetor()))
+        afirmar.igual("[1,2]", canonico(serie.cabeca(2).paraVetor()))
+        afirmar.igual("[6,7]", canonico(serie.cauda(2).paraVetor()))
+        afirmar.igual("[5,6]", canonico(serie.cauda(2).indice.paraVetor()))
+        afirmar.igual("[1,2,3]", canonico(dados.Serie([1, 2, 1, 3, 2]).unico()))
+        var contagem = dados.Serie(["a", "b", "a"]).contagemValores()
+        afirmar.igual(2, contagem["a"])
+        afirmar.igual(1, contagem["b"])
+    })
+
+    teste("valores nulos", funcao() {
+        var serie = dados.Serie([3, 1, nulo, 2], { "nome": "x" })
+        afirmar.igual("[falso,falso,verdadeiro,falso]", canonico(serie.temNulo().paraVetor()))
+        afirmar.igual("x_nulo", serie.temNulo().nome)
+        afirmar.igual("x_nao_nulo", serie.naoTemNulo().nome)
+        afirmar.igual("undefined_nulo", dados.Serie([1]).temNulo().nome)
+        afirmar.igual("[3,1,2]", canonico(serie.removerNulo().paraVetor()))
+        afirmar.igual("[0,1,3]", canonico(serie.removerNulo().indice.paraVetor()))
+        afirmar.igual("[3,1,0,2]", canonico(serie.preencherNulo(0).paraVetor()))
+    })
+
+    teste("ordenação", funcao() {
+        var serie = dados.Serie([3, 1, nulo, 2], { "nome": "x" })
+        afirmar.igual("[nulo,1,2,3]", canonico(serie.ordenarValores().paraVetor()))
+        afirmar.igual("[3,2,1,nulo]", canonico(serie.ordenarValores(falso).paraVetor()))
+        afirmar.igual("[2,1,3,0]", canonico(serie.ordenarValores().indice.paraVetor()))
+        var porIndice = dados.Serie([1, 2, 3], { "indice": ["c", "a", "b"] }).ordenarIndice()
+        afirmar.igual("[2,3,1]", canonico(porIndice.paraVetor()))
+        afirmar.igual("['a','b','c']", canonico(dados.Serie(["b", "c", "a"]).ordenarValores().paraVetor()))
+    })
+
+    teste("aplicar e filtrar", funcao() {
+        var serie = dados.Serie([1, 2, 3], { "indice": ["a", "b", "c"] })
+        afirmar.igual("[2,4,6]", canonico(serie.aplicar(funcao(x) { retorna x * 2 }).paraVetor()))
+        afirmar.igual("['a1','b2','c3']", canonico(serie.aplicar(funcao(x, rotulo) { retorna rotulo + texto(x) }).paraVetor()))
+        afirmar.igual("[1,3]", canonico(serie.filtrar([verdadeiro, falso, verdadeiro]).paraVetor()))
+        afirmar.igual("['a','c']", canonico(serie.filtrar([verdadeiro, falso, verdadeiro]).indice.paraVetor()))
+        var mascara = serie.aplicar(funcao(x) { retorna x > 1 })
+        afirmar.igual("[2,3]", canonico(serie.filtrar(mascara).paraVetor()))
+        afirmar.erro(funcao() { serie.filtrar([verdadeiro]) })
+    })
+
+    teste("texto", funcao() {
+        afirmar.igual("x\n0\t3\n1\t1\n2\tnull\n3\t2\nNome: x, dtype: numero", dados.Serie([3, 1, nulo, 2], { "nome": "x" }).paraTexto())
+        afirmar.igual("Serie\n0\t1\n1\t2\n2\t3\n3\t4\n4\t5\n...\t...\n5\t6\n6\t7\nNome: None, dtype: numero", dados.Serie([1, 2, 3, 4, 5, 6, 7]).paraTexto())
+    })
+})
+
+grupo("RecorteDados", funcao() {
+    teste("criação por colunas, por registros e por cópia", funcao() {
+        var tabela = dados.RecorteDados({ "nome": ["Ana", "Beto", "Caio"], "idade": [25, 30, 35] })
+        afirmar.igual("[3,2]", canonico(tabela.forma))
+        afirmar.igual("['nome','idade']", canonico(tabela.nomeColunas))
+        afirmar.igual("[0,1,2]", canonico(tabela.indice.paraVetor()))
+        var registros = dados.RecorteDados([{ "nome": "Ana", "idade": 25 }, { "nome": "Beto" }])
+        afirmar.igual("[25,nulo]", canonico(registros.selecionarColuna("idade").paraVetor()))
+        var copia = dados.RecorteDados(tabela)
+        afirmar.igual("[3,2]", canonico(copia.forma))
+        afirmar.igual("['Ana','Beto','Caio']", canonico(copia.selecionarColuna("nome").paraVetor()))
+        afirmar.igual("[0,0]", canonico(dados.RecorteDados({}).forma))
+        afirmar.erro(funcao() { dados.RecorteDados({ "a": [1, 2], "b": [1] }) })
+        var comIndice = dados.RecorteDados({ "a": [1, 2] }, { "indice": ["x", "y"] })
+        afirmar.igual(2, comIndice.obterRotulo("y", "a"))
+    })
+
+    teste("seleção, cabeça e cauda", funcao() {
+        var tabela = dados.RecorteDados({ "a": [1, 2, 3, 4, 5, 6], "b": ["u", "v", "w", "x", "y", "z"] })
+        afirmar.igual("[1,2,3,4,5,6]", canonico(tabela.selecionarColuna("a").paraVetor()))
+        afirmar.erro(funcao() { tabela.selecionarColuna("c") })
+        afirmar.igual("['b']", canonico(tabela.selecionarColunas(["b"]).nomeColunas))
+        afirmar.igual("[5,2]", canonico(tabela.cabeca().forma))
+        afirmar.igual("[5,6]", canonico(tabela.cauda(2).selecionarColuna("a").paraVetor()))
+        afirmar.igual("[4,5]", canonico(tabela.cauda(2).indice.paraVetor()))
+        afirmar.igual("w", tabela.obterPosicao(2, 1))
+        afirmar.erro(funcao() { tabela.obterPosicao(0, 5) })
+    })
+
+    teste("modificação", funcao() {
+        var tabela = dados.RecorteDados({ "a": [1, 2], "b": [3, 4] })
+        var mesma = tabela.adicionarColuna("c", [5, 6])
+        afirmar.igual("[2,3]", canonico(tabela.forma))
+        afirmar.igual("[2,3]", canonico(mesma.forma))
+        afirmar.erro(funcao() { tabela.adicionarColuna("d", [1]) })
+        afirmar.igual("['a','c']", canonico(tabela.remover(["b"]).nomeColunas))
+        afirmar.igual("['x','b','c']", canonico(tabela.renomear({ "a": "x" }).nomeColunas))
+    })
+
+    teste("nulos, duplicatas e filtro", funcao() {
+        var tabela = dados.RecorteDados({ "a": [1, nulo, 1, 3], "b": ["x", "y", "x", "z"] })
+        afirmar.igual("[0,2,3]", canonico(tabela.removerNulo().indice.paraVetor()))
+        afirmar.igual("[1,0,1,3]", canonico(tabela.preencherNulo(0).selecionarColuna("a").paraVetor()))
+        afirmar.igual("[0,1,3]", canonico(tabela.removerDuplicatas().indice.paraVetor()))
+        afirmar.igual("[0,1,3]", canonico(tabela.removerDuplicatas(["b"]).indice.paraVetor()))
+        afirmar.igual("['y','z']", canonico(tabela.filtrar([falso, verdadeiro, falso, verdadeiro]).selecionarColuna("b").paraVetor()))
+        afirmar.erro(funcao() { tabela.filtrar([verdadeiro]) })
+    })
+
+    teste("descrever, info, aplicar e conversões", funcao() {
+        var tabela = dados.RecorteDados({ "v": [1, 2, 3, 5], "t": ["a", "b", "c", "d"] })
+        var descricao = tabela.descrever()
+        afirmar.igual("['contagem','média','mínimo','mediana','máximo']", canonico(descricao.indice.paraVetor()))
+        afirmar.igual("[4,2.75,1,2.5,5]", canonico(descricao.selecionarColuna("v").paraVetor()))
+        afirmar.igual("['v']", canonico(descricao.nomeColunas))
+        afirmar.igual("DadosTabela com 4 registros e 2 colunas\n\nInformações das colunas:\nv: 4 valores não-nulos, tipo numero\nt: 4 valores não-nulos, tipo texto\n", tabela.info())
+        afirmar.igual("v\tt\n1\ta\n2\tb\n3\tc\n5\td", tabela.paraTexto())
+        var tamanhos = tabela.aplicar(funcao(serie) { retorna serie.tamanho })
+        afirmar.igual(4, tamanhos["v"])
+        var objetos = tabela.paraVetorObjetos()
+        afirmar.igual(4, objetos.tamanho())
+        afirmar.igual("c", objetos[2]["t"])
+    })
+})
+
+grupo("Datas e IndiceTemporal", funcao() {
+    teste("compreender, formatar e diferenças", funcao() {
+        var data = dados.compreenderData("2024-01-15T10:30:45")
+        afirmar.igual("2024-01-15T10:30:45.000Z", data.toISOString())
+        afirmar.igual(1705314645000, data.getTime())
+        afirmar.igual(2024, data.ano)
+        afirmar.igual(0, data.getMonth())
+        afirmar.igual(1, data.getDay())
+        afirmar.igual("15/01/2024 10:30:45", dados.formatarData(data, "DD/MM/YYYY HH:mm:ss"))
+        afirmar.igual("2024-01-15", dados.formatarData(data))
+        afirmar.igual(14, dados.diferencaDias("2024-01-01", "2024-01-15"))
+        afirmar.igual(9.5, dados.diferencaHoras("2024-01-01 08:00:00", "2024-01-01 17:30:00"))
+        afirmar.igual("2024-01-15T07:30:00.000Z", dados.compreenderData("2024-01-15T10:30:00+03:00").toISOString())
+        afirmar.igual("2024-03-01T00:00:00.000Z", dados.compreenderData("2024-02-30").toISOString())
+        afirmar.igual("2024-01-16T00:00:00.000Z", dados.compreenderData("2024-01-15T24:00").toISOString())
+        afirmar.igual("2024-01-05T00:00:00.000Z", dados.compreenderData("2024-1-5").toISOString())
+        afirmar.igual("2024-01-15T10:30:00.500Z", dados.compreenderData("2024-01-15T10:30:00.5Z").toISOString())
+        afirmar.erro(funcao() { dados.compreenderData("15/01/2024") })
+        afirmar.erro(funcao() { dados.compreenderData("2024-13-01") })
+        afirmar.igual("1969-12-31T23:59:59.000Z", dados.Data(-1000).toISOString())
+    })
+
+    teste("propriedades e consultas", funcao() {
+        var indice = dados.IndiceTemporal(["2024-01-01", "2024-01-02", "2024-02-01", "2024-02-15"])
+        afirmar.igual(4, indice.comprimento)
+        afirmar.igual("[1,2,4,4]", canonico(indice.diasemana))
+        afirmar.igual("[1,1,2,2]", canonico(indice.mes))
+        afirmar.igual("[1704067200000,1704153600000,1706745600000,1707955200000]", canonico(indice.timestamp))
+        afirmar.igual("IndiceTemporal(4 elementos, 2024-01-01T00:00:00.000Z até 2024-02-15T00:00:00.000Z)", indice.paraTexto())
+        afirmar.igual("['2024-01-02','2024-02-01']", canonico(indice.entre("2024-01-02", "2024-02-01").inspecionar()))
+        afirmar.igual("2024-02-15T00:00:00.000Z", indice.maxima().toISOString())
+        afirmar.igual("2024-01-01T00:00:00.000Z", indice.minima().toISOString())
+        afirmar.verdadeiro(indice.estaOrdenado())
+        afirmar.igual("[1,30,14]", canonico(indice.diferencaDias()))
+        afirmar.igual(2, indice.filtrar(funcao(data) { retorna data.mes == 2 }).comprimento)
+        afirmar.igual("[1,2,1,15]", canonico(indice.mapear(funcao(data) { retorna data.dia })))
+        var desordenado = dados.IndiceTemporal(["2024-03-01", "2024-01-01", 0])
+        afirmar.falso(desordenado.estaOrdenado())
+        afirmar.igual("['1970-01-01','2024-01-01','2024-03-01']", canonico(desordenado.ordenar().inspecionar()))
+        afirmar.igual("['01/03/2024']", canonico(dados.IndiceTemporal(["2024-03-01"], { "formato": "DD/MM/YYYY" }).formato_str))
+        afirmar.erro(funcao() { dados.IndiceTemporal([]).minima() })
+    })
+
+    teste("intervalos de datas", funcao() {
+        afirmar.igual(10, dados.criarIntervaloDatas("2024-01-01", "2024-01-10", "D").comprimento)
+        afirmar.igual(24, dados.criarIntervaloDatas("2024-01-01 00:00", "2024-01-01 23:00", "H").comprimento)
+        afirmar.igual("['2024-01-31','2024-03-02','2024-04-02','2024-05-02']", canonico(dados.criarIntervaloDatas("2024-01-31", "2024-05-31", "M").inspecionar()))
+        afirmar.igual("['2024-02-29','2025-03-01']", canonico(dados.criarIntervaloDatas("2024-02-29", "2025-12-31", "Y").inspecionar()))
+        afirmar.igual(3, dados.criarIntervaloDatas("2024-01-01", "2024-01-15", "S").comprimento)
+        afirmar.erro(funcao() { dados.criarIntervaloDatas("2024-01-01", "2024-01-15", "X") })
+    })
+})
+
+grupo("Reamostragem", funcao() {
+    teste("degradar", funcao() {
+        var tabela = dados.RecorteDados({ "v": [1, 2, 3, 5], "t": ["a", "b", "c", "d"] })
+        var indice = dados.IndiceTemporal(["2024-01-01", "2024-01-02", "2024-02-01", "2024-02-15"])
+        var mensal = dados.reamostrar(tabela, indice, "M")
+        afirmar.igual("['2024-01-01','2024-02-01']", canonico(mensal["indice"].inspecionar()))
+        afirmar.igual("[1.5,4]", canonico(mensal["dados"].selecionarColuna("v").paraVetor()))
+        afirmar.igual("['a','c']", canonico(mensal["dados"].selecionarColuna("t").paraVetor()))
+        var reamostrador = dados.Reamostrador(tabela, indice, "M")
+        afirmar.igual("[3,8]", canonico(reamostrador.degradar("soma")["dados"].selecionarColuna("v").paraVetor()))
+        afirmar.igual("[2,2]", canonico(reamostrador.degradar("contar")["dados"].selecionarColuna("v").paraVetor()))
+        afirmar.igual("[2,5]", canonico(reamostrador.degradar("ultimo")["dados"].selecionarColuna("v").paraVetor()))
+        afirmar.igual("[1,3]", canonico(reamostrador.degradar("minimo")["dados"].selecionarColuna("v").paraVetor()))
+        afirmar.erro(funcao() { reamostrador.degradar("outra") })
+        afirmar.igual(1, dados.reamostrar(tabela, indice, "Y", "degradar", "maximo")["dados"].forma[0])
+        afirmar.erro(funcao() { dados.Reamostrador(tabela, dados.IndiceTemporal(["2024-01-01"]), "D") })
+    })
+
+    teste("enriquecer", funcao() {
+        var tabela = dados.RecorteDados({ "v": [1, 4], "w": [10, 40] })
+        var indice = dados.IndiceTemporal(["2024-01-01", "2024-01-04"])
+        var diario = dados.reamostrar(tabela, indice, "D", "enriquecer")
+        afirmar.igual("['2024-01-01','2024-01-02','2024-01-03','2024-01-04']", canonico(diario["indice"].inspecionar()))
+        afirmar.igual("[1,1,1,4]", canonico(diario["dados"].selecionarColuna("v").paraVetor()))
+        afirmar.igual("[10,10,10,40]", canonico(diario["dados"].selecionarColuna("w").paraVetor()))
+        var reamostrador = dados.Reamostrador(tabela, indice, "D")
+        afirmar.igual("[1,4,4,4]", canonico(reamostrador.enriquecer("bfill")["dados"].selecionarColuna("v").paraVetor()))
+        afirmar.igual("[1,2,3,4]", canonico(reamostrador.enriquecer("interpolacao")["dados"].selecionarColuna("v").paraVetor()))
+    })
+})
+
+grupo("CSV", funcao() {
+    teste("analisar", funcao() {
+        var tabela = dados.analisarCSV("nome,idade,cidade\nAna, 30,Rio\nBeto,,\"São Paulo, SP\"\n")
+        afirmar.igual("[2,3]", canonico(tabela.forma))
+        afirmar.igual("[30,0]", canonico(tabela.selecionarColuna("idade").paraVetor()))
+        afirmar.igual("['Rio','São Paulo, SP']", canonico(tabela.selecionarColuna("cidade").paraVetor()))
+        var semCabecalho = dados.analisarCSV("1;0x1F;abc\n2;1e3;.5", { "delimitador": ";", "temCabecalho": falso })
+        afirmar.igual("['coluna_0','coluna_1','coluna_2']", canonico(semCabecalho.nomeColunas))
+        afirmar.igual("[31,1000]", canonico(semCabecalho.selecionarColuna("coluna_1").paraVetor()))
+        afirmar.igual("['abc',0.5]", canonico(semCabecalho.selecionarColuna("coluna_2").paraVetor()))
+        var pulando = dados.analisarCSV("# comentário\na,b,c\n1,2,3", { "temInicio": 1, "colunas": ["c", "a"] })
+        afirmar.igual("['c','a']", canonico(pulando.nomeColunas))
+        afirmar.igual("[3]", canonico(pulando.selecionarColuna("c").paraVetor()))
+        afirmar.erro(funcao() { dados.analisarCSV("a\n1", { "colunas": ["z"] }) })
+        afirmar.igual("[0,0]", canonico(dados.analisarCSV("").forma))
+    })
+
+    teste("escrever e ler arquivos", funcao() {
+        var tabela = dados.RecorteDados({ "nome": ["Ana", "Beto"], "nota": [9.5, nulo] })
+        afirmar.igual("nome,nota\nAna,9.5\nBeto,", dados.paraCSV(tabela))
+        afirmar.igual("indice;nome;nota\n0;Ana;9.5\n1;Beto;", dados.paraCSV(tabela, { "delimitador": ";", "indice": verdadeiro }))
+        var caminho = "testes/.temporario.csv"
+        dados.escreverCSV(tabela, caminho)
+        var lida = dados.lerCSV(caminho)
+        afirmar.igual("['Ana','Beto']", canonico(lida.selecionarColuna("nome").paraVetor()))
+        afirmar.igual("[9.5,0]", canonico(lida.selecionarColuna("nota").paraVetor()))
+        arquivos.remover(caminho)
+        afirmar.erro(funcao() { dados.lerCSV("testes/nao-existe.csv") })
+    })
+})

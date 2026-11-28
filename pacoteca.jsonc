@@ -8,7 +8,26 @@
   "realizacoes": ["node", "llvm"],
   "pontoDeEntrada": "fontes/dados.delegua",
 
-  "dependencias": {},
+  "dependencias": {
+    "csv": "^0.1.0"
+  },
 
-  "simbolos": []
+  "simbolos": [
+    { "tipo": "classe", "nome": "Indice", "documentacao": "Rótulos de linhas ou colunas (como pd.Index).", "argumentos": [{ "nome": "dados", "tipo": "vetor" }, { "nome": "opcoes", "tipo": "dicionário" }] },
+    { "tipo": "classe", "nome": "Serie", "documentacao": "Vetor com rótulos (como pd.Series). Opções: indice, nome, tipoDado.", "argumentos": [{ "nome": "dados", "tipo": "vetor" }, { "nome": "opcoes", "tipo": "dicionário" }] },
+    { "tipo": "classe", "nome": "RecorteDados", "documentacao": "Tabela com rótulos de linhas e colunas (como pd.DataFrame), de um dicionário de colunas, de um vetor de dicionários ou de outro RecorteDados. Opções: indice.", "argumentos": [{ "nome": "dados", "tipo": "qualquer" }, { "nome": "opcoes", "tipo": "dicionário" }] },
+    { "tipo": "classe", "nome": "IndiceTemporal", "documentacao": "Índice de datas (Data, textos ISO 8601 ou milissegundos). Opções: timezone, formato.", "argumentos": [{ "nome": "dados", "tipo": "vetor" }, { "nome": "opcoes", "tipo": "dicionário" }] },
+    { "tipo": "classe", "nome": "Reamostrador", "documentacao": "Reamostragem (degradar e enriquecer) de um RecorteDados com um IndiceTemporal.", "argumentos": [{ "nome": "dados", "tipo": "RecorteDados" }, { "nome": "indiceTemporal", "tipo": "IndiceTemporal" }, { "nome": "frequencia", "tipo": "texto" }] },
+    { "tipo": "classe", "nome": "Data", "documentacao": "Data e hora em UTC, a partir de milissegundos desde 1970-01-01, com os métodos do Date do JavaScript.", "argumentos": [{ "nome": "milissegundos", "tipo": "número" }] },
+    { "tipo": "funcao", "nome": "lerCSV", "tipoRetorno": "RecorteDados", "argumentos": [{ "nome": "caminhoArquivo", "tipo": "texto" }, { "nome": "opcoes", "tipo": "dicionário" }], "documentacao": "Lê um arquivo CSV como RecorteDados. Opções: delimitador, temCabecalho, temInicio, colunas." },
+    { "tipo": "funcao", "nome": "escreverCSV", "tipoRetorno": "vazio", "argumentos": [{ "nome": "df", "tipo": "RecorteDados" }, { "nome": "caminhoArquivo", "tipo": "texto" }, { "nome": "opcoes", "tipo": "dicionário" }], "documentacao": "Grava um RecorteDados em um arquivo CSV. Opções: delimitador, indice." },
+    { "tipo": "funcao", "nome": "analisarCSV", "tipoRetorno": "RecorteDados", "argumentos": [{ "nome": "conteudoCSV", "tipo": "texto" }, { "nome": "opcoes", "tipo": "dicionário" }], "documentacao": "RecorteDados a partir de um texto CSV." },
+    { "tipo": "funcao", "nome": "paraCSV", "tipoRetorno": "texto", "argumentos": [{ "nome": "df", "tipo": "RecorteDados" }, { "nome": "opcoes", "tipo": "dicionário" }], "documentacao": "Texto CSV de um RecorteDados." },
+    { "tipo": "funcao", "nome": "criarIntervaloDatas", "tipoRetorno": "IndiceTemporal", "argumentos": [{ "nome": "dataInicio", "tipo": "texto" }, { "nome": "dataFim", "tipo": "texto" }, { "nome": "frequencia", "tipo": "texto" }], "documentacao": "Datas de início a fim (inclusive) com frequência D, H, S (semana), M ou Y." },
+    { "tipo": "funcao", "nome": "compreenderData", "tipoRetorno": "Data", "argumentos": [{ "nome": "texto", "tipo": "texto" }], "documentacao": "Data de um texto ISO 8601; lança erro se o formato for inválido." },
+    { "tipo": "funcao", "nome": "formatarData", "tipoRetorno": "texto", "argumentos": [{ "nome": "data", "tipo": "Data" }, { "nome": "formato", "tipo": "texto" }], "documentacao": "Formata com YYYY, MM, DD, HH, mm e ss." },
+    { "tipo": "funcao", "nome": "diferencaDias", "tipoRetorno": "número", "argumentos": [{ "nome": "data1", "tipo": "Data" }, { "nome": "data2", "tipo": "Data" }], "documentacao": "Diferença em dias (data2 - data1)." },
+    { "tipo": "funcao", "nome": "diferencaHoras", "tipoRetorno": "número", "argumentos": [{ "nome": "data1", "tipo": "Data" }, { "nome": "data2", "tipo": "Data" }], "documentacao": "Diferença em horas (data2 - data1)." },
+    { "tipo": "funcao", "nome": "reamostrar", "tipoRetorno": "dicionário", "argumentos": [{ "nome": "dados", "tipo": "RecorteDados" }, { "nome": "indiceTemporal", "tipo": "IndiceTemporal" }, { "nome": "frequencia", "tipo": "texto" }, { "nome": "operacao", "tipo": "texto" }, { "nome": "agregacao", "tipo": "texto" }], "documentacao": "Reamostra ('degradar' com a agregação, ou 'enriquecer'); devolve { indice, dados }." }
+  ]
 }
