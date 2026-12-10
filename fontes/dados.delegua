@@ -1,8 +1,6 @@
 // Pacote `dados`: análise de dados (séries, tabelas e séries temporais), escrito em Delégua.
 //
-// Ponto de entrada do pacote (veja pacoteca.jsonc). Uso:
-//
-//     importar tudo como dados de "dados"
+// Ponto de entrada do pacote (veja pacoteca.jsonc). Exemplo com o pacote "dados":
 //
 //     var tabela = dados.RecorteDados({ "nome": ["Ana", "Beto"], "idade": [30, 25] })
 //     escreva(tabela.forma)                                   // [2, 2]
