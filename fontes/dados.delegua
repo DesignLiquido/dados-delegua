@@ -17,7 +17,6 @@
 // Datas são objetos da classe Data (milissegundos desde 1970-01-01 UTC), com campos (ano,
 // mes, dia, hora...) e os métodos do Date do JavaScript (getTime, toISOString,
 // getFullYear...). Tudo é calculado em UTC.
-importar tudo como csv de "csv"
 importar tudo como arquivos de "arquivos"
 
 var MILISSEGUNDOS_POR_DIA = 86400000
@@ -2037,6 +2036,80 @@ funcao reamostrar(dados, indiceTemporal, frequencia, operacao = "degradar", agre
 
 // ── CSV ──
 
+funcao csvTextoParaLinhas(conteudo, delimitador) {
+    var linhas = []
+    var linhaAtual = []
+    var campo = ""
+    var emAspas = falso
+    var i = 0
+    var n = conteudo.tamanho()
+    enquanto i < n {
+        var c = conteudo[i]
+        se emAspas {
+            se c == "\"" {
+                se i + 1 < n e conteudo[i + 1] == "\"" {
+                    campo = campo + "\""
+                    i = i + 1
+                } senao {
+                    emAspas = falso
+                }
+            } senao {
+                campo = campo + c
+            }
+        } senao {
+            se c == "\"" e campo == "" {
+                emAspas = verdadeiro
+            } senao se c == delimitador {
+                linhaAtual.adicionar(campo)
+                campo = ""
+            } senao se c == "\r" {
+                // ignora CR
+            } senao se c == "\n" {
+                linhaAtual.adicionar(campo)
+                campo = ""
+                var naoVazia = linhaAtual.tamanho() > 1 ou linhaAtual[0] != ""
+                se naoVazia {
+                    linhas.adicionar(linhaAtual)
+                }
+                linhaAtual = []
+            } senao {
+                campo = campo + c
+            }
+        }
+        i = i + 1
+    }
+    se campo != "" ou linhaAtual.tamanho() > 0 {
+        linhaAtual.adicionar(campo)
+        linhas.adicionar(linhaAtual)
+    }
+    retorna linhas
+}
+
+funcao csvEscaparCampo(valor, delimitador) {
+    var s = texto(valor)
+    se s.inclui("\"") ou s.inclui(delimitador) ou s.inclui("\n") ou s.inclui("\r") {
+        retorna "\"" + s.substituir("\"", "\"\"") + "\""
+    }
+    retorna s
+}
+
+funcao csvTabelaParaTexto(tabela, delimitador) {
+    var linhasTexto = []
+    var i = 0
+    enquanto i < tabela.tamanho() {
+        var linha = tabela[i]
+        var campos = []
+        var j = 0
+        enquanto j < linha.tamanho() {
+            campos.adicionar(csvEscaparCampo(linha[j], delimitador))
+            j = j + 1
+        }
+        linhasTexto.adicionar(campos.juntar(delimitador))
+        i = i + 1
+    }
+    retorna linhasTexto.juntar("\n")
+}
+
 // RecorteDados a partir de um texto CSV. Opções: "delimitador" (","), "temCabecalho"
 // (verdadeiro; sem cabeçalho, as colunas são coluna_0, coluna_1...), "temInicio" (linhas a
 // pular no início, 0) e "colunas" (só essas colunas). Valores numéricos viram números
@@ -2062,7 +2135,7 @@ funcao analisarCSV(conteudoCSV, opcoes = nulo) {
         }
         conteudo = mantidas.juntar("\n")
     }
-    var linhas = csv.textoParaObjetoCsv(conteudo, { "delimitador": delimitador, "cabecalho": falso, "ignorarLinhasVazias": verdadeiro })
+    var linhas = csvTextoParaLinhas(conteudo, delimitador)
     se linhas.tamanho() == 0 {
         retorna RecorteDados({})
     }
@@ -2176,7 +2249,7 @@ funcao paraCSV(df, opcoes = nulo) {
         tabela.adicionar(valores)
         l = l + 1
     }
-    retorna csv.objetoCsvParaTexto(tabela, { "delimitador": delimitador })
+    retorna csvTabelaParaTexto(tabela, delimitador)
 }
 
 // Lê um arquivo CSV como RecorteDados (opções de analisarCSV).
